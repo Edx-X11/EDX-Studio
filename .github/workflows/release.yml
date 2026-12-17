@@ -20,6 +20,7 @@ jobs:
       - run: ./gradlew installDist --no-daemon
       - run: sudo apt-get update && sudo apt-get install -y fakeroot dpkg-deb
       - run: packaging/linux/build-linux.sh "${GITHUB_REF_NAME#v}"
+      - run: packaging/linux/build-appimage.sh "${GITHUB_REF_NAME#v}"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-artifacts

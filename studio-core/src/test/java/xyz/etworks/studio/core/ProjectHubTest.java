@@ -23,4 +23,12 @@ class ProjectHubTest {
         assertEquals(ProjectHub.Workspace.values().length, all.profile().activeWorkspaces.size());
         assertEquals(StudioTheme.ROSE_DAWN, all.theme());
     }
+
+    @Test
+    void parsesProjectTypeIds() {
+        assertEquals(ProjectHub.ProjectProfile.CODE_ONLY, ProjectHub.ProjectProfile.fromId(":code_only"));
+        assertEquals(ProjectHub.ProjectProfile.ALL_IN_ONE, ProjectHub.ProjectProfile.fromId("all"));
+        assertThrows(IllegalArgumentException.class,
+            () -> ProjectHub.ProjectProfile.fromId("unknown"));
+    }
 }

@@ -36,7 +36,7 @@ public final class PieceTableBuffer {
     }
 
     public void delete(int offset, int count) {
-        if (count < 0 || offset < 0 || offset + count > length)
+        if (count < 0 || offset < 0 || offset > length - count)
             throw new IndexOutOfBoundsException("Delete range out of bounds");
         if (count == 0) return;
         saveUndo();
@@ -56,7 +56,6 @@ public final class PieceTableBuffer {
         }
         pieces = coalesce(next);
         length -= count;
-        redo.clear();
         redo.clear();
     }
 
@@ -89,7 +88,8 @@ public final class PieceTableBuffer {
 
     public int lineCount() {
         int lines = 1;
-        for (int i = 0; i < length; i++) if (getText().charAt(i) == '\n') lines++;
+        String text = getText();
+        for (int i = 0; i < text.length(); i++) if (text.charAt(i) == '\n') lines++;
         return lines;
     }
 
@@ -121,7 +121,7 @@ public final class PieceTableBuffer {
         length = pieces.stream().mapToInt(Piece::length).sum();
     }
     private void checkRange(int offset, int count) {
-        if (offset < 0 || offset + count > length)
+        if (offset < 0 || count < 0 || offset > length - count)
             throw new IndexOutOfBoundsException("Offset out of bounds");
     }
     private static List<Piece> coalesce(List<Piece> raw) {

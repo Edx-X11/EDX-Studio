@@ -3,6 +3,7 @@ package xyz.etworks.studio.crate;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
@@ -22,7 +23,8 @@ public final class CrateProjectManager {
         Map<String, String> hashes = new TreeMap<>();
         List<Path> files;
         try (var stream = Files.walk(sourceDir)) {
-            files = stream.filter(Files::isRegularFile).sorted().toList();
+            files = stream.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                .sorted().toList();
         }
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(crateFile,
                 StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING))) {
@@ -47,15 +49,20 @@ public final class CrateProjectManager {
     public VerificationResult unpackCrate(Path crateFile, Path targetDir) throws IOException {
         Map<String, String> expected = new LinkedHashMap<>();
         Map<String, byte[]> entries = new LinkedHashMap<>();
+        boolean manifestSeen = false;
         try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(crateFile))) {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
+                String name = safeEntryName(entry.getName(), entry.isDirectory());
                 if (entry.isDirectory()) continue;
                 byte[] data = zip.readAllBytes();
-                if (MANIFEST_ENTRY.equals(entry.getName()))
+                if (MANIFEST_ENTRY.equals(name)) {
+                    if (manifestSeen) throw new IOException("Duplicate crate manifest");
+                    manifestSeen = true;
                     parseManifest(new String(data, StandardCharsets.UTF_8), expected);
-                else
-                    entries.put(entry.getName(), data);
+                } else if (entries.putIfAbsent(name, data) != null) {
+                    throw new IOException("Duplicate crate entry: " + name);
+                }
                 zip.closeEntry();
             }
         }
@@ -81,8 +88,20 @@ public final class CrateProjectManager {
         for (var item : entries.entrySet()) {
             Path destination = root.resolve(item.getKey()).normalize();
             if (!destination.startsWith(root)) throw new SecurityException("Blocked Zip-Slip path traversal");
-            if (destination.getParent() != null) Files.createDirectories(destination.getParent());
-            Files.write(destination, item.getValue());
+            Path parent = destination.getParent();
+            for (Path ancestor = parent; ancestor != null && ancestor.startsWith(root);
+                    ancestor = ancestor.getParent()) {
+                if (Files.isSymbolicLink(ancestor))
+                    throw new SecurityException("Blocked extraction through symbolic link");
+            }
+            if (parent != null) Files.createDirectories(parent);
+            if (Files.isSymbolicLink(destination))
+                throw new SecurityException("Blocked extraction through symbolic link");
+            try (var channel = Files.newByteChannel(destination,
+                    java.util.Set.of(StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
+                        StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) ) {
+                channel.write(java.nio.ByteBuffer.wrap(item.getValue()));
+            }
         }
         return new VerificationResult(true, verified, List.of());
     }
@@ -106,10 +125,28 @@ public final class CrateProjectManager {
         return matcher.group(1).replace("\"", "").replace("'", "").replace(":", "");
     }
 
-    private static void parseManifest(String text, Map<String, String> output) {
+    private static String safeEntryName(String name, boolean directory) {
+        if (name == null || name.isBlank() || name.indexOf('\\') >= 0)
+            throw new SecurityException("Invalid crate entry path");
+        String path = directory && name.endsWith("/")
+            ? name.substring(0, name.length() - 1) : name;
+        if (path.isBlank() || path.startsWith("/") || path.matches("^[A-Za-z]:.*"))
+            throw new SecurityException("Invalid crate entry path: " + name);
+        for (String segment : path.split("/", -1)) {
+            if (segment.isBlank() || segment.equals(".") || segment.equals(".."))
+                throw new SecurityException("Invalid crate entry path: " + name);
+        }
+        return path;
+    }
+
+    private static void parseManifest(String text, Map<String, String> output) throws IOException {
         for (String line : text.split("\\R")) {
             int separator = line.indexOf("  ");
-            if (separator > 0) output.put(line.substring(separator + 2).trim(), line.substring(0, separator).trim());
+            if (separator <= 0) continue;
+            String digest = line.substring(0, separator).trim();
+            String name = safeEntryName(line.substring(separator + 2).trim(), false);
+            if (!digest.matches("[A-Fa-f0-9]{64}") || output.putIfAbsent(name, digest) != null)
+                throw new IOException("Invalid or duplicate crate manifest entry: " + name);
         }
     }
 

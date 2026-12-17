@@ -9,14 +9,21 @@ public final class BakeryLightmapper {
     public record Result(int resolution, float[] texels, List<LightProbe> probes) {}
 
     public Result bake(Settings settings, float[] sunDirection, float[] sunColor, float[] skyColor) {
+        java.util.Objects.requireNonNull(settings, "settings");
+        validateVector(sunDirection, "sunDirection");
+        validateVector(sunColor, "sunColor");
+        validateVector(skyColor, "skyColor");
+        if (settings.resolution() <= 0 || settings.samples() <= 0 || settings.bounces() < 0)
+            throw new IllegalArgumentException("Resolution and samples must be positive; bounces cannot be negative");
         int resolution = Math.max(16, settings.resolution());
-        float[] texels = new float[resolution * resolution * 4];
+        int texelCount = Math.multiplyExact(Math.multiplyExact(resolution, resolution), 4);
+        float[] texels = new float[texelCount];
         Random random = new Random(0x5ED0B4CE);
         float sunElevation = Math.max(0.0f, sunDirection[1]);
         for (int y = 0; y < resolution; y++) {
             for (int x = 0; x < resolution; x++) {
                 float r = 0, g = 0, b = 0;
-                for (int sample = 0; sample < Math.max(1, settings.samples()); sample++) {
+                for (int sample = 0; sample < settings.samples(); sample++) {
                     float ndotl = Math.max(0.0f, sunElevation + (random.nextFloat() - 0.5f) * 0.06f);
                     r += sunColor[0] * ndotl;
                     g += sunColor[1] * ndotl;
@@ -47,6 +54,15 @@ public final class BakeryLightmapper {
                             new float[]{sunDirection[0], sunDirection[1], sunDirection[2]}));
         }
         return new Result(resolution, texels, List.copyOf(probes));
+    }
+
+    private static void validateVector(float[] vector, String name) {
+        if (vector == null || vector.length < 3)
+            throw new IllegalArgumentException(name + " must contain at least three components");
+        for (float component : vector) {
+            if (!Float.isFinite(component))
+                throw new IllegalArgumentException(name + " components must be finite");
+        }
     }
 
     private static float[] boxDenoise(float[] source, int resolution) {

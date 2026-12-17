@@ -10,14 +10,21 @@ public final class RenderEngine {
     private GpuCapabilities capabilities = new GpuCapabilities("Uninitialized", false, LightingMode.BAKED_ONLY);
 
     public GpuCapabilities initializeVulkan() {
-        String os = System.getProperty("os.name", "").toLowerCase();
-        if (os.isBlank()) return capabilities;
         boolean hasVulkan = !Boolean.getBoolean("edx.studio.disableVulkan");
         if (!hasVulkan) {
             capabilities = new GpuCapabilities("Software/Fallback", false, LightingMode.BAKED_ONLY);
             return capabilities;
         }
-        capabilities = new GpuCapabilities("Vulkan 1.3 Probe", false, LightingMode.BAKED_ONLY);
+        try {
+            Class.forName("org.lwjgl.vulkan.VK10");
+            String os = System.getProperty("os.name", "").toLowerCase();
+            String deviceName = os.contains("mac")
+                ? "LWJGL Vulkan bindings / MoltenVK target"
+                : "LWJGL Vulkan bindings";
+            capabilities = new GpuCapabilities(deviceName, false, LightingMode.BAKED_ONLY);
+        } catch (ClassNotFoundException exception) {
+            capabilities = new GpuCapabilities("Vulkan backend not installed", false, LightingMode.BAKED_ONLY);
+        }
         return capabilities;
     }
 

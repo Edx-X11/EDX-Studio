@@ -9,6 +9,7 @@ class RenderEngineTest {
         var engine = new RenderEngine();
         var capabilities = engine.initializeVulkan();
         assertNotNull(capabilities.deviceName());
+        assertTrue(capabilities.deviceName().contains("Vulkan"));
         engine.setLightingMode(RenderEngine.LightingMode.RTX_PATHTRACE);
         assertEquals(RenderEngine.LightingMode.BAKED_ONLY,
             engine.getCapabilities().activeMode());

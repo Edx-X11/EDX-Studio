@@ -33,4 +33,54 @@ class CrateProjectManagerTest {
         assertFalse(result.valid());
         assertTrue(result.failures().get(0).contains("manifest"));
     }
+
+    @Test
+    void rejectsPathTraversalBeforeWritingFiles(@org.junit.jupiter.api.io.TempDir Path temp) throws Exception {
+        Path crate = temp.resolve("malicious.rbicrate");
+        byte[] content = "outside".getBytes(StandardCharsets.UTF_8);
+        String hash = CrateProjectManager.sha256Hex(content);
+        try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(crate))) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("../escape.txt"));
+            zip.write(content);
+            zip.closeEntry();
+            zip.putNextEntry(new java.util.zip.ZipEntry(CrateProjectManager.MANIFEST_ENTRY));
+            zip.write((hash + "  ../escape.txt\n").getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+
+        Path output = temp.resolve("out");
+        assertThrows(SecurityException.class,
+            () -> new CrateProjectManager().unpackCrate(crate, output));
+        assertFalse(Files.exists(temp.resolve("escape.txt")));
+        assertFalse(Files.exists(output));
+    }
+
+    @Test
+    void rejectsExistingDestinationSymlink(@org.junit.jupiter.api.io.TempDir Path temp) throws Exception {
+        Path crate = temp.resolve("symlink.rbicrate");
+        byte[] content = "replace".getBytes(StandardCharsets.UTF_8);
+        String hash = CrateProjectManager.sha256Hex(content);
+        try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(crate))) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("escape.txt"));
+            zip.write(content);
+            zip.closeEntry();
+            zip.putNextEntry(new java.util.zip.ZipEntry(CrateProjectManager.MANIFEST_ENTRY));
+            zip.write((hash + "  escape.txt\n").getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+
+        Path output = temp.resolve("out");
+        Files.createDirectories(output);
+        Path outside = temp.resolve("outside.txt");
+        Files.writeString(outside, "safe");
+        try {
+            Files.createSymbolicLink(output.resolve("escape.txt"), outside);
+        } catch (UnsupportedOperationException exception) {
+            return;
+        }
+
+        assertThrows(SecurityException.class,
+            () -> new CrateProjectManager().unpackCrate(crate, output));
+        assertEquals("safe", Files.readString(outside));
+    }
 }
