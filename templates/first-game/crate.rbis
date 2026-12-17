@@ -1,0 +1,7 @@
+crate "rbi_first_game" {
+    version: "0.1.0"
+    author: "Maddie/Matta (E_DX)"
+    license: "MIT"
+    profile: :game_3d
+    entry_scene: "scenes/main_world.rbis"
+}

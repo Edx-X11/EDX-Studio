@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=EDX-Studio
+Comment=RBIScript, 3D RTX and E_DX Rose workstation
+Exec=edx-studio %F
+Terminal=false
+Type=Application
+Categories=Development;IDE;Game;
+MimeType=application/x-rbicrate;text/x-rbiscript;

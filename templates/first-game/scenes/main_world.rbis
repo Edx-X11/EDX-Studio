@@ -1,0 +1,6 @@
+scene main_world {
+    background: #18131D
+    on start {
+        print "EDX-Studio first game"
+    }
+}

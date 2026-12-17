@@ -1,0 +1,12 @@
+data_biome "rbi:marshintine_meadow" {
+    temperature: 0.65
+    downfall: 0.8
+}
+
+data_item "rbi:rose_blade" {
+    name: "E_DX Rose Blade"
+    components: [
+        Durability(max: 750),
+        MeleeDamage(base: 9.5)
+    ]
+}

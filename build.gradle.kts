@@ -1,0 +1,35 @@
+plugins {
+    base
+}
+
+allprojects {
+    group = "xyz.etworks"
+    version = "0.1.0"
+
+    repositories {
+        mavenCentral()
+    }
+}
+
+subprojects {
+    apply(plugin = "java")
+
+    extensions.configure<JavaPluginExtension> {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+
+    tasks.withType<JavaCompile>().configureEach {
+        options.release.set(21)
+        options.encoding = "UTF-8"
+    }
+
+    dependencies {
+        add("testImplementation", "org.junit.jupiter:junit-jupiter:5.11.4")
+        add("testRuntimeOnly", "org.junit.platform:junit-platform-launcher")
+    }
+
+    tasks.withType<Test>().configureEach {
+        useJUnitPlatform()
+    }
+}
