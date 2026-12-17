@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EDX-Studio</title>
+  <style>
+    :root { color-scheme: dark; --bg:#18131D; --surface:#261E2E; --accent:#F472B6; --text:#FDF7FA; }
+    body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,sans-serif; }
+    main { max-width:960px; margin:auto; padding:48px 24px; }
+    a { color:var(--accent); } code, pre { background:var(--surface); border-radius:8px; }
+    code { padding:.15em .35em; } pre { padding:16px; overflow:auto; } .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; }
+    section { background:var(--surface); border-radius:12px; padding:20px; }
+  </style>
+</head>
+<body><main>
+  <h1>EDX-Studio</h1>
+  <p>Java 21, multi-module workstation foundation for RBIScript, RBI crates, Vulkan-oriented viewport work, and the RBI ecosystem.</p>
+  <div class="grid">
+    <section><h2>Build</h2><pre><code>./gradlew test
+./gradlew assemble</code></pre></section>
+    <section><h2>Run</h2><pre><code>./gradlew run --args="--profile=code_only"</code></pre></section>
+  </div>
+  <h2>Project profiles</h2>
+  <p><code>code_only</code>, <code>app_ui</code>, <code>kernel_os</code>, <code>game_3d</code>, <code>modding</code>, and <code>all</code>.</p>
+  <h2>Datapack export</h2>
+  <pre><code>./gradlew run --args="--target=mc-datapack --namespace=rbi"</code></pre>
+  <p><a href="https://github.com/Edx-X11/EDX-Studio">Repository</a> · <a href="https://github.com/Edx-X11/EDX-Studio/wiki">Wiki</a> · <a href="https://github.com/Edx-X11/EDX-Studio/releases">Releases</a></p>
+</main></body>
+</html>
