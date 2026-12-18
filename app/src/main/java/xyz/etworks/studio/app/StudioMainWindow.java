@@ -53,6 +53,9 @@ final class StudioMainWindow {
     private FirstGameRuntime runtime;
     private RbiEditorPanel editor;
     private TextureCanvasPanel texturePanel;
+    private CuboidWorkspacePanel cuboidWorkspace;
+    private VisualLogicWorkspacePanel logicWorkspace;
+    private KernelWorkbenchPanel kernelWorkbench;
     private ViewportWidget viewport;
     private Timer simulationTimer;
     private long lastFpsTime = System.nanoTime();
@@ -157,7 +160,9 @@ final class StudioMainWindow {
 
     private void rebuildWorkspaceTabs() {
         if (simulationTimer != null) { simulationTimer.stop(); simulationTimer = null; }
+        if (kernelWorkbench != null) { kernelWorkbench.close(); kernelWorkbench = null; }
         workspaces.removeAll(); editor = null; texturePanel = null;
+        cuboidWorkspace = null; logicWorkspace = null;
         ProjectHub.ProjectProfile profile = (ProjectHub.ProjectProfile)profileBox.getSelectedItem();
         if (profile == null) return;
         if (viewport != null && !profile.initializes3dRenderer) { viewport.stop(); viewport = null; }
@@ -205,16 +210,17 @@ final class StudioMainWindow {
     }
 
     private JComponent createModelerWorkspace() {
-        JTabbedPane tabs = new JTabbedPane();
-        JPanel modeler = new JPanel(new BorderLayout()); modeler.add(new JLabel("Scene Modeler · Rose crystal, village props, and terrain preview", SwingConstants.CENTER));
-        texturePanel = new TextureCanvasPanel(theme); tabs.addTab("Modeler", modeler); tabs.addTab("2D Texture Studio", texturePanel); return tabs;
+        cuboidWorkspace = new CuboidWorkspacePanel(projectPath, theme, this::log);
+        texturePanel = cuboidWorkspace.textureCanvas();
+        return cuboidWorkspace;
     }
     private JComponent createQuestWorkspace() {
-        JPanel p = new JPanel(new BorderLayout()); p.add(new JLabel("Quest & Logic Graph · select a scene or data item in the explorer", SwingConstants.CENTER));
-        return p;
+        logicWorkspace = new VisualLogicWorkspacePanel(theme, this::log);
+        return logicWorkspace;
     }
     private JComponent createKernelWorkspace() {
-        JPanel p = new JPanel(new BorderLayout()); p.add(new JLabel("Kernel & OS · attach an external QEMU process through the OS bridge", SwingConstants.CENTER)); return p;
+        kernelWorkbench = new KernelWorkbenchPanel(projectPath, theme, this::log);
+        return kernelWorkbench;
     }
 
     private void installShortcuts() {
@@ -367,6 +373,7 @@ final class StudioMainWindow {
     private void applyTheme(StudioTheme value) {
         theme=value;recolor(frame.getContentPane());
         if(editor!=null)editor.setTheme(value);if(texturePanel!=null)texturePanel.setTheme(value);if(viewport!=null)viewport.setTheme(value);
+        if(cuboidWorkspace!=null)cuboidWorkspace.setTheme(value);if(logicWorkspace!=null)logicWorkspace.setTheme(value);if(kernelWorkbench!=null)kernelWorkbench.setTheme(value);
         frame.getContentPane().repaint();
     }
     private void recolor(Component component) {
@@ -377,7 +384,7 @@ final class StudioMainWindow {
         if(component instanceof Container container)for(Component child:container.getComponents())recolor(child);
     }
     private void log(String text) { if(!SwingUtilities.isEventDispatchThread()){SwingUtilities.invokeLater(()->log(text));return;}terminal.append("[EDX] "+text+"\n");terminal.setCaretPosition(terminal.getDocument().getLength()); }
-    private void close() { if(simulationTimer!=null)simulationTimer.stop();if(viewport!=null)viewport.stop();frame.dispose(); }
+    private void close() { if(simulationTimer!=null)simulationTimer.stop();if(viewport!=null)viewport.stop();if(kernelWorkbench!=null)kernelWorkbench.close();frame.dispose(); }
 
     private static JPanel titled(String title,JComponent content) { JPanel p=new JPanel(new BorderLayout());JLabel heading=new JLabel(title);heading.setBorder(BorderFactory.createEmptyBorder(8,10,8,6));p.add(heading,BorderLayout.NORTH);p.add(content,BorderLayout.CENTER);return p; }
     private static boolean available(ProjectHub.ProjectProfile p,WorkspaceState.Workspace w) { return switch(w) {

@@ -16,7 +16,7 @@ public final class RbiSyntaxTokenizer {
         }
     }
 
-    private static final Set<String> KEYWORDS = Set.of("fn", "let", "var", "const", "struct", "enum", "behavior", "scene", "state", "system", "service", "data_item", "data_biome", "data_loot", "match", "expect", "unsafe", "asm!");
+    private static final Set<String> KEYWORDS = Set.of("fn", "let", "var", "const", "struct", "enum", "behavior", "scene", "state", "routine", "system", "service", "data_item", "data_biome", "data_loot", "match", "expect", "unsafe", "asm!");
     private static final Set<String> DECORATORS = Set.of("@wrap", "@synced", "@prop", "@server", "@client", "@kernel_hook");
     private static final Set<String> UNITS = Set.of("bpm", "sec", "tick");
     private RbiSyntaxTokenizer() {}

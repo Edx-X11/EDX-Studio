@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
 import javax.imageio.ImageIO;
 
@@ -62,6 +63,16 @@ public final class TextureStudio {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         image.setRGB(0, 0, width, height, flatten(), 0, width);
         ImageIO.write(image, "png", path.toFile());
+    }
+
+    /** Returns a snapshot of the current composited texture as PNG bytes. */
+    public byte[] pngBytes() throws IOException {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, width, height, flatten(), 0, width);
+        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            if (!ImageIO.write(image, "png", output)) throw new IOException("PNG writer is unavailable");
+            return output.toByteArray();
+        }
     }
 
     public void paintBrush(int layerIndex, int cx, int cy, int radius, int argb, float hardness) {

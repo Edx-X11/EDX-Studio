@@ -1,6 +1,6 @@
 # EDX-Studio
 
-EDX-Studio v0.3.0 is a Java 21 desktop studio for RBIScript and RBI projects. Phase 3 adds a three-pane multi-workspace desktop, a deterministic first-game preview runtime, hot reload, interactive scene preview, and asynchronous GI baking.
+EDX-Studio v0.4.0 is a Java 21 desktop studio for RBIScript and RBI projects. Phase 4 adds a hierarchical cuboid/voxel modeler with UV exports, visual logic graph/code generation, and an optional QEMU kernel workbench.
 
 ## Build and run
 
@@ -24,9 +24,11 @@ No-argument startup opens the code-only workspace. `code_only`, `app_ui`, and `k
 
 The project loader reads `data/**/*.rbis` and `scenes/**/*.rbis` into `DataRegistry`. Play mode advances a fixed tick and a 24-hour village blacksmith schedule. `/reload` swaps parsed item, biome, and loot data while play is active. The texture canvas supports RGBA layers, five blend modes, wrap tiling, mirror axes, Sobel normal maps, and PNG export.
 
+Workspace 3 contains the cuboid and voxel modeler, editable group hierarchy, box UV atlas, mirror/array previews, UV painting, `.rbimesh` crate export, and Minecraft block plus GeckoLib-compatible entity model JSON export. Workspace 4 edits event/condition/action graphs, supports reusable composite nodes, and keeps generated `.rbis` code in a live preview. Workspace 5 can start an installed `qemu-system-x86_64` against a user-selected ISO and display COM1 output; QEMU is optional and its absence is reported with installation guidance. These workspaces do not initialize a GPU for code-only startup.
+
 ## Packaging and releases
 
-The release workflow builds Linux deb/portable tar.gz, Windows exe/msi/zip, and macOS dmg artifacts. A successful push/merge to `main` publishes a uniquely named `v0.3.0-ci.<run>` prerelease; a `v*` tag publishes the stable release. Release assets include `PKGBUILD`, `build-bsd.sh`, and `SHA256SUMS.txt`.
+The release workflow builds Linux deb/portable tar.gz, Windows exe/msi/zip, and macOS dmg artifacts. A successful push/merge to `main` publishes a uniquely named `v0.4.0-ci.<run>` prerelease; a `v*` tag publishes the stable release. Release assets include `PKGBUILD`, `build-bsd.sh`, and `SHA256SUMS.txt`.
 
 ## License
 
