@@ -84,7 +84,7 @@ public final class GameExporter {
             Path packageRoot = stage.resolve(safe);
             Path runtime = packageRoot.resolve("Runtime");
             Files.createDirectories(runtime);
-            String packageJson = "{\n  \"name\": \"" + safe + "\",\n  \"displayName\": \"EDX Studio Export\",\n  \"version\": \"0.5.0\",\n  \"unity\": \"2022.3\",\n  \"description\": \"RBIScript export generated offline by EDX-Studio\",\n  \"dependencies\": { \"com.vrchat.worlds\": \"3.5.0\" }\n}\n";
+            String packageJson = "{\n  \"name\": \"" + safe + "\",\n  \"displayName\": \"EDX Studio Export\",\n  \"version\": \"0.5.1\",\n  \"unity\": \"2022.3\",\n  \"description\": \"RBIScript export generated offline by EDX-Studio\",\n  \"dependencies\": { \"com.vrchat.worlds\": \"3.5.0\" }\n}\n";
             Files.writeString(packageRoot.resolve("package.json"), packageJson);
             List<String> diagnostics = new ArrayList<>();
             int scriptIndex = 0;

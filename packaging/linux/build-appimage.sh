@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-VERSION="${1:-0.5.0}"
+VERSION="${1:-0.5.1}"
 ARCH=$(uname -m)
 APPDIR="build/dist/appimage/EDX-Studio.AppDir"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/icons/hicolor/512x512/apps" dist

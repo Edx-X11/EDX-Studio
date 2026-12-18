@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-VERSION="${1:-0.5.0}"
+VERSION="${1:-0.5.1}"
 mkdir -p dist
 ./gradlew installDist :app:generateStudioIcons --no-daemon -PreleaseVersion="$VERSION"
 tar -czf "dist/EDX-Studio-portable-${VERSION}.tar.gz" -C app/build/install edx-studio

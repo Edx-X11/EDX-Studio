@@ -1,6 +1,6 @@
 # EDX-Studio
 
-EDX-Studio v0.5.0 is a clean-room MIT Java 21 desktop workstation for RBIScript and RBI projects. Phase 5 completes multi-tab piece-table editing, full dark E_DX Rose Swing UI polish, the Welcome/Template Hub, typed inspector controls, RBI Atmos skybox & HDRI loader, advanced Bakery GI, custom vector brand icons, binary `.nbt` / `.rbinbt` / `.schem` tools, `16x128x16` 3D Perlin voxel chunks with 6-axis greedy meshing & Marshintine 4-season tinting, `.rbicrate` voxel world saves & `rbitex.json` texture packs, an offline-first AI diff assistant, split-screen 2-player playtest, and standalone/VPM/Steam exporters.
+EDX-Studio v0.5.1 is a clean-room MIT Java 21 desktop workstation for RBIScript and RBI projects. Phase 5 completes multi-tab piece-table editing, full dark E_DX Rose Swing UI polish, the Welcome/Template Hub, typed inspector controls, RBI Atmos skybox & HDRI loader, advanced Bakery GI, custom vector brand icons, binary `.nbt` / `.rbinbt` / `.schem` tools, `16x128x16` 3D Perlin voxel chunks with 6-axis greedy meshing & Marshintine 4-season tinting, `.rbicrate` voxel world saves & `rbitex.json` texture packs, an offline-first AI diff assistant, split-screen 2-player playtest, and standalone/VPM/Steam exporters.
 
 ## Build and run
 
@@ -28,7 +28,7 @@ No-argument startup and `--profile=code_only` do not initialize an OpenGL surfac
 
 ## Packaging and releases
 
-The release workflow builds Linux deb/portable tar.gz, Windows exe/msi/zip, and macOS dmg artifacts with custom EDX-Studio icons (`16x16`–`512x512` PNG, `.ico`, `.icns`, `.svg`). A successful push/merge to `main` publishes a uniquely named `v0.5.0-ci.<run>` prerelease; a `v*` tag publishes the stable release. Release assets include `PKGBUILD`, `build-bsd.sh`, and `SHA256SUMS.txt`.
+The release workflow builds Linux deb/portable tar.gz, Windows exe/msi/zip, and macOS dmg artifacts with custom EDX-Studio icons (`16x16`–`512x512` PNG, `.ico`, `.icns`, `.svg`). A successful push/merge to `main` publishes a uniquely named `v0.5.1-ci.<run>` prerelease; a `v*` tag publishes the stable release. Release assets include `PKGBUILD`, `build-bsd.sh`, and `SHA256SUMS.txt`.
 
 ## License
 

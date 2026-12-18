@@ -1,6 +1,6 @@
 # Maintainer: Maddie/Matta (E_DX)
 pkgname=edx-studio
-pkgver=0.5.0
+pkgver=0.5.1
 pkgrel=1
 pkgdesc="EDX-Studio — Java 21 RBIScript and 3D game studio"
 arch=('x86_64' 'aarch64')

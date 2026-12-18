@@ -1,5 +1,5 @@
 PORTNAME=	edx-studio
-DISTVERSION=	0.5.0
+DISTVERSION=	0.5.1
 CATEGORIES=	devel games
 MAINTAINER=	maddie@etworks.xyz
 COMMENT=	EDX-Studio RBIScript and 3D workstation

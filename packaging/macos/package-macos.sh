@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-VERSION="${1:-0.5.0}"
+VERSION="${1:-0.5.1}"
 PACKAGE_VERSION=$(printf '%s' "$VERSION" | sed 's/-ci\.[0-9][0-9]*$//')
 # Apple's package tooling rejects a zero major version. Keep the release tag and
 # asset name unchanged while mapping a 0.x release to a valid 1.x bundle version.

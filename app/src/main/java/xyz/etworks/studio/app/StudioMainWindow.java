@@ -84,7 +84,7 @@ final class StudioMainWindow {
 
     StudioMainWindow(Path projectPath, ProjectHub.ProjectProfile initialProfile, Path assetToOpen) {
         StudioLookAndFeel.apply(theme);
-        frame = new JFrame("EDX-Studio v0.5.0");
+        frame = new JFrame("EDX-Studio v0.5.1");
         List<java.awt.image.BufferedImage> icons = new StudioIconGenerator().images();
         frame.setIconImages(icons);
         try {
@@ -125,10 +125,14 @@ final class StudioMainWindow {
         }
         if (nbtWorkspace != null) {
             int code = indexOfWorkspace(WorkspaceState.Workspace.CODE_AI);
-            if (code >= 0) workspaces.setSelectedIndex(code);
-            JTabbedPane tools = (JTabbedPane) workspaces.getComponentAt(Math.max(0, code));
-            tools.setSelectedComponent(nbtWorkspace);
-            nbtWorkspace.openFile(asset);
+            if (code >= 0) {
+                workspaces.setSelectedIndex(code);
+                Component comp = workspaces.getComponentAt(code);
+                if (comp instanceof JTabbedPane tools) {
+                    tools.setSelectedComponent(nbtWorkspace);
+                    nbtWorkspace.openFile(asset);
+                }
+            }
         }
     }
 
@@ -202,9 +206,8 @@ final class StudioMainWindow {
         explorer.addTreeSelectionListener(e -> handleTreeSelection());
         JScrollPane treeScroll = new JScrollPane(explorer);
         treeScroll.setPreferredSize(new Dimension(250, 600));
-        JPanel left = titled("Scene & Project Explorer", treeScroll);
-        JPanel explorerHeader = (JPanel) left.getComponent(0);
-        explorerHeader.setLayout(new BorderLayout());
+        JPanel left = new JPanel(new BorderLayout());
+        JPanel explorerHeader = new JPanel(new BorderLayout());
         JLabel explorerLabel = new JLabel("Scene & Project Explorer");
         explorerLabel.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 6));
         JButton addObject = new JButton("+ Add Object");
@@ -212,6 +215,8 @@ final class StudioMainWindow {
         addObject.addActionListener(e -> showAddObjectPicker());
         explorerHeader.add(explorerLabel, BorderLayout.CENTER);
         explorerHeader.add(addObject, BorderLayout.EAST);
+        left.add(explorerHeader, BorderLayout.NORTH);
+        left.add(treeScroll, BorderLayout.CENTER);
 
         JPanel center = new JPanel(new BorderLayout());
         center.add(workspaces, BorderLayout.CENTER);

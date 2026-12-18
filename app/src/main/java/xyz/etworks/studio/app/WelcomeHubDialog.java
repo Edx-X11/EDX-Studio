@@ -49,7 +49,7 @@ final class WelcomeHubDialog {
 
         JPanel header = new JPanel(new BorderLayout(4, 4));
         header.setBorder(BorderFactory.createEmptyBorder(14, 18, 6, 18));
-        JLabel title = new JLabel("EDX-Studio v0.5.0 · Project Template Hub");
+        JLabel title = new JLabel("EDX-Studio v0.5.1 · Project Template Hub");
         title.setFont(title.getFont().deriveFont(Font.BOLD, 20f));
         JLabel subtitle = new JLabel("Current workspace: " + currentProject + "  —  Choose a template or profile");
         header.add(title, BorderLayout.NORTH);

@@ -151,7 +151,9 @@ final class VisualLogicWorkspacePanel extends JPanel {
         private String dragging;
         private Point dragOffset;
         GraphCanvas() {
-            setPreferredSize(new Dimension(560, 650)); setBackground(Color.decode(theme.background())); setFocusable(true);
+            setPreferredSize(new Dimension(560, 650));
+            setBackground(theme == null ? Color.DARK_GRAY : Color.decode(theme.background()));
+            setFocusable(true);
             addMouseListener(new MouseAdapter() {
                 @Override public void mousePressed(MouseEvent e) {
                     requestFocusInWindow();
