@@ -4,7 +4,7 @@ plugins {
 
 allprojects {
     group = "xyz.etworks"
-    version = "0.1.0"
+    version = providers.gradleProperty("releaseVersion").orElse("0.2.0").get()
 
     repositories {
         mavenCentral()

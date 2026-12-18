@@ -151,12 +151,19 @@ public final class StudioApp {
         JTabbedPane workspaces = new JTabbedPane();
         for (ProjectHub.Workspace workspace : ProjectHub.Workspace.values()) {
             if (!session.profile().activeWorkspaces.contains(workspace)) continue;
-            JLabel placeholder = new JLabel(workspace.name().replace('_', ' '), SwingConstants.CENTER);
-            placeholder.setForeground(Color.decode(session.theme().text()));
-            placeholder.setOpaque(true);
-            placeholder.setBackground(Color.decode(session.theme().surface()));
-            workspaces.addTab(workspace.name().replace('_', ' '), placeholder);
+            JComponent content;
+            if (workspace == ProjectHub.Workspace.CODE_AI) content = new RbiEditorPanel(session.theme());
+            else if (workspace == ProjectHub.Workspace.TEXTURE_2D) content = new TextureCanvasPanel(session.theme());
+            else {
+                JLabel placeholder = new JLabel(workspace.name().replace('_', ' '), SwingConstants.CENTER);
+                placeholder.setForeground(Color.decode(session.theme().text()));
+                placeholder.setOpaque(true); placeholder.setBackground(Color.decode(session.theme().surface()));
+                content = placeholder;
+            }
+            workspaces.addTab(workspace.name().replace('_', ' '), content);
         }
+        if (session.profile().initializes3dRenderer)
+            workspaces.addTab("Vulkan", new VulkanStatusPanel(session.theme()));
         panel.add(workspaces, BorderLayout.CENTER);
 
         DataRegistry dataRegistry = starterDataRegistry();

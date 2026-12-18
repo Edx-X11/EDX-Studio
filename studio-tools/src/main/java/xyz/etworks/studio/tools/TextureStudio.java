@@ -3,6 +3,10 @@ package xyz.etworks.studio.tools;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Path;
+import javax.imageio.ImageIO;
 
 public final class TextureStudio {
     public enum BlendMode { NORMAL, MULTIPLY, SCREEN, OVERLAY, ADDITIVE }
@@ -32,7 +36,6 @@ public final class TextureStudio {
         this.width = width;
         this.height = height;
         MutableLayer background = new MutableLayer("Background", width, height);
-        Arrays.fill(background.pixels, 0xFF18131D);
         layers.add(background);
     }
 
@@ -48,6 +51,18 @@ public final class TextureStudio {
         mirrorVertical = vertical;
     }
     public boolean isWrapAroundTiling() { return wrap; }
+    public int width() { return width; }
+    public int height() { return height; }
+    public int layerCount() { return layers.size(); }
+    public String layerName(int index) { return layers.get(index).name; }
+    public void setLayerMode(int index, BlendMode mode) { layers.get(index).mode = java.util.Objects.requireNonNull(mode); }
+    public void setLayerOpacity(int index, float opacity) { layers.get(index).opacity = Math.clamp(opacity, 0.0f, 1.0f); }
+    public void setLayerVisible(int index, boolean visible) { layers.get(index).visible = visible; }
+    public void exportPng(Path path) throws IOException {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, width, height, flatten(), 0, width);
+        ImageIO.write(image, "png", path.toFile());
+    }
 
     public void paintBrush(int layerIndex, int cx, int cy, int radius, int argb, float hardness) {
         if (layerIndex < 0 || layerIndex >= layers.size()) throw new IndexOutOfBoundsException("Layer index");
@@ -115,12 +130,13 @@ public final class TextureStudio {
                 + (flat[i] & 0xff) * 0.114f) / 255.0f;
         int[] normals = new int[flat.length];
         for (int y = 0; y < this.height; y++) for (int x = 0; x < width; x++) {
-            float left = heightMap[Math.floorMod(y, this.height) * width + Math.floorMod(x - 1, width)];
-            float right = heightMap[Math.floorMod(y, this.height) * width + Math.floorMod(x + 1, width)];
-            float top = heightMap[Math.floorMod(y - 1, this.height) * width + Math.floorMod(x, width)];
-            float bottom = heightMap[Math.floorMod(y + 1, this.height) * width + Math.floorMod(x, width)];
-            float nx = (left - right) * strength;
-            float ny = (top - bottom) * strength;
+            float tl = sample(heightMap, x - 1, y - 1), t = sample(heightMap, x, y - 1), tr = sample(heightMap, x + 1, y - 1);
+            float l  = sample(heightMap, x - 1, y),                         r = sample(heightMap, x + 1, y);
+            float bl = sample(heightMap, x - 1, y + 1), b = sample(heightMap, x, y + 1), br = sample(heightMap, x + 1, y + 1);
+            float gradientX = -tl + tr - 2.0f * l + 2.0f * r - bl + br;
+            float gradientY = -tl - 2.0f * t - tr + bl + 2.0f * b + br;
+            float nx = -gradientX * strength;
+            float ny = -gradientY * strength;
             float nz = 1.0f;
             float length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
             int red = Math.clamp(Math.round((nx / length * 0.5f + 0.5f) * 255.0f), 0, 255);
@@ -129,6 +145,10 @@ public final class TextureStudio {
             normals[y * width + x] = 0xff000000 | red << 16 | green << 8 | blue;
         }
         return normals;
+    }
+
+    private float sample(float[] values, int x, int y) {
+        return values[Math.floorMod(y, height) * width + Math.floorMod(x, width)];
     }
 
     private static int blend(int bottom, int top, BlendMode mode) {

@@ -75,7 +75,7 @@ class CrateProjectManagerTest {
         Files.writeString(outside, "safe");
         try {
             Files.createSymbolicLink(output.resolve("escape.txt"), outside);
-        } catch (UnsupportedOperationException exception) {
+        } catch (UnsupportedOperationException | java.io.IOException | SecurityException exception) {
             return;
         }
 

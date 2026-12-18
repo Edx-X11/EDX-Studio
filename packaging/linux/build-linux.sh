@@ -2,7 +2,7 @@
 set -eu
 VERSION="${1:-0.1.0}"
 mkdir -p dist
-./gradlew installDist --no-daemon
+./gradlew installDist --no-daemon -PreleaseVersion="$VERSION"
 tar -czf "dist/EDX-Studio-portable-${VERSION}.tar.gz" -C app/build/install edx-studio
 jpackage \
   --type deb \

@@ -17,7 +17,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew installDist --no-daemon
+      - run: ./gradlew installDist --no-daemon -PreleaseVersion=${GITHUB_REF_NAME#v}
       - run: sudo apt-get update && sudo apt-get install -y fakeroot dpkg-deb
       - run: packaging/linux/build-linux.sh "${GITHUB_REF_NAME#v}"
       - run: packaging/linux/build-appimage.sh "${GITHUB_REF_NAME#v}"
@@ -37,8 +37,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - shell: pwsh
         run: |
-          .\gradlew.bat installDist --no-daemon
-          ./packaging/windows/package-windows.ps1 -Version $env:GITHUB_REF_NAME.TrimStart('v')
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          .\gradlew.bat installDist --no-daemon "-PreleaseVersion=$version"
+          ./packaging/windows/package-windows.ps1 -Version $version
       - uses: actions/upload-artifact@v4
         with:
           name: windows-artifacts
@@ -53,7 +54,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew installDist --no-daemon
+      - run: ./gradlew installDist --no-daemon -PreleaseVersion=${GITHUB_REF_NAME#v}
       - run: packaging/macos/package-macos.sh "${GITHUB_REF_NAME#v}"
       - uses: actions/upload-artifact@v4
         with:
@@ -68,6 +69,8 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+      - uses: actions/checkout@v4
+      - run: cp packaging/arch/PKGBUILD packaging/bsd/build-bsd.sh release-assets/
       - run: cd release-assets && sha256sum * > SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:

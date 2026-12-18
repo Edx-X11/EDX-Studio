@@ -1,42 +1,30 @@
 # EDX-Studio
 
-EDX-Studio v0.1.0 is a Java 21 multi-module desktop-workstation foundation for
-RBIScript, `.rbicrate`, and the RBI ecosystem. The first release provides a
-project-profile selector, a basic desktop shell, and headless-safe core
-services.
+EDX-Studio v0.2.0 is a Java 21 desktop studio for RBIScript and RBI projects. It extends the Phase 1 project hub with an RBIScript editor, a layered texture canvas, and a real Vulkan 1.3 device capability probe.
 
-## Build
+## Build and run
 
 ```bash
 ./gradlew test
 ./gradlew assemble
 ./gradlew run --args="--profile=code_only"
+./gradlew run --args="--profile=game_3d"
 ./gradlew run --args="--target=mc-datapack --namespace=rbi"
 ```
 
-## Project profiles
+No-argument startup selects the code-only project hub. Code-only, app UI, and kernel OS profiles do not create a Vulkan instance or initialize a 3D context. The Vulkan device probe runs only after opening a profile that enables the viewport (`game_3d`, `modding`, or `all`). It reports Vulkan 1.3 physical devices and enables hardware ray-tracing status only when the ray-tracing pipeline and acceleration-structure extensions and features are present. Missing loaders, ICDs, and devices produce a clear unavailable status.
 
-The project hub supports `CODE_ONLY`, `APP_UI`, `KERNEL_OS`, `GAME_3D`,
-`MODDING`, and `ALL_IN_ONE`. Code-only sessions do not initialize a 3D backend.
-Use `--profile=code_only|app_ui|kernel_os|game_3d|modding|all` to preselect a
-profile. With no profile argument, the desktop selector opens with `code_only`
-selected. A `--code-only` alias is retained for compatibility.
+## Phase 2 features
 
-## Phase 1 scope
+- **RBIScript editor:** live syntax tokenization and Rose/Rose Dawn styling, with caret position and bracket diagnostics.
+- **Texture workspace:** transparent RGBA layers, Normal/Multiply/Screen/Overlay/Additive blends, wrap-around tiling (`W`), mirror axes, Sobel normal-map preview, and PNG export.
+- **Vulkan viewport probe:** Vulkan 1.3 device names and API versions; real ray-tracing capability detection; portability enumeration for MoltenVK where advertised. This is a capability probe, not a renderer or GPU light baker.
+- **Native packaging:** Linux `.deb` and portable `.tar.gz`, Windows `.exe`/`.msi`/`.zip`, macOS `.dmg`, plus Arch PKGBUILD and BSD build script. Tag releases with `v*` to run `.github/workflows/release.yml` and publish SHA-256 checksums.
 
-The current implementation includes a piece-table text model, adaptive
-workspace visibility, Rose/Rose Dawn theme tokens, SHA-256 verified crate
-archives, an in-memory data registry, process-based external tool bridges, and
-a deterministic CPU light-baking prototype. LWJGL 3.3.6 bindings and native
-runtimes are configured for the viewport module, with MoltenVK available on
-macOS through LWJGL's macOS native artifact. Hardware RTX is not claimed until
-a real device query and ray-tracing pipeline exist.
-The archive extractor rejects
-unsafe paths and symbolic-link traversal.
+## Profiles
 
-The desktop shell currently uses Swing. A Vulkan/LWJGL renderer, RTX tracing,
-MoltenVK support, GPU light baking, production editor workspaces, and the
-requested OS-specific installer matrix are not yet implemented; the viewport
-reports the missing Vulkan backend rather than simulating GPU availability.
-Linux, Windows, and macOS test execution is configured in CI, but this checkout
-has only been run locally on Linux.
+Profiles are `code_only`, `app_ui`, `kernel_os`, `game_3d`, `modding`, and `all`. Use `--profile=<id>` to preselect one. `--code-only` remains an alias for `code_only`.
+
+## Architecture and license
+
+The project is split into `studio-core`, `studio-crate`, `studio-data`, `studio-viewport`, `studio-tools`, `studio-os-bridge`, and `app`. It is MIT licensed and follows the clean-room rule in [CLAUDE.md](CLAUDE.md): no GPL-3.0 or LGPL-3.0 source or assets are incorporated.
