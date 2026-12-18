@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
-VERSION="${1:-0.4.0}"
+VERSION="${1:-0.5.0}"
 mkdir -p dist
-./gradlew installDist --no-daemon -PreleaseVersion="$VERSION"
+./gradlew installDist :app:generateStudioIcons --no-daemon -PreleaseVersion="$VERSION"
 tar -czf "dist/EDX-Studio-portable-${VERSION}.tar.gz" -C app/build/install edx-studio
 jpackage \
   --type deb \
@@ -12,6 +12,7 @@ jpackage \
   --input app/build/install/edx-studio/lib \
   --main-jar "app-$VERSION.jar" \
   --main-class xyz.etworks.studio.app.StudioApp \
+  --icon app/build/generated/icons/edx-studio-512.png \
   --java-options "-Xmx4G" \
   --linux-menu-group "Development;IDE;Game;" \
   --linux-shortcut \

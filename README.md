@@ -1,6 +1,6 @@
 # EDX-Studio
 
-EDX-Studio v0.4.0 is a Java 21 desktop studio for RBIScript and RBI projects. Phase 4 adds a hierarchical cuboid/voxel modeler with UV exports, visual logic graph/code generation, and an optional QEMU kernel workbench.
+EDX-Studio v0.5.0 is a clean-room MIT Java 21 desktop workstation for RBIScript and RBI projects. Phase 5 completes multi-tab piece-table editing, full dark E_DX Rose Swing UI polish, the Welcome/Template Hub, typed inspector controls, RBI Atmos skybox & HDRI loader, advanced Bakery GI, custom vector brand icons, binary `.nbt` / `.rbinbt` / `.schem` tools, `16x128x16` 3D Perlin voxel chunks with 6-axis greedy meshing & Marshintine 4-season tinting, `.rbicrate` voxel world saves & `rbitex.json` texture packs, an offline-first AI diff assistant, split-screen 2-player playtest, and standalone/VPM/Steam exporters.
 
 ## Build and run
 
@@ -11,25 +11,25 @@ EDX-Studio v0.4.0 is a Java 21 desktop studio for RBIScript and RBI projects. Ph
 ./gradlew run --args="--profile=game_3d"
 ```
 
-No-argument startup opens the code-only workspace. `code_only`, `app_ui`, and `kernel_os` do not create an OpenGL surface or Vulkan instance. A Vulkan 1.3 instance/device capability probe and OpenGL 3.3 core scene canvas are created only after selecting a 3D profile. If the host cannot create the OpenGL surface, the scene switches to a deterministic CPU preview. Hardware ray-tracing status is reported only from physical GPU type, Vulkan extension enumeration, and queried feature bits; the viewport does not claim a Vulkan swapchain renderer.
+No-argument startup and `--profile=code_only` do not initialize an OpenGL surface or Vulkan instance (`0 MB` VRAM). A Vulkan 1.3 instance/device capability probe and OpenGL 3.3 core scene canvas are created only after selecting a 3D profile. If the host cannot create the OpenGL surface, the scene switches to a deterministic CPU preview. Hardware ray-tracing status is reported only from physical GPU type, Vulkan extension enumeration, and queried feature bits.
 
 ## Workspaces and controls
 
-- Switch profiles from the toolbar. Workspace tabs are Code & AI, World & Hammer, Modeler & 2D Studio, Quest & Logic, and Kernel & OS.
-- `Ctrl+1` … `Ctrl+5` selects workspaces. `F5` starts/stops the first-game preview. `F6` reloads `.rbis` data and scene files from disk. `E` triggers the nearby anvil `mobsi` interaction. `Ctrl+S` saves the current script.
-- The left explorer shows scene services, data entries, and project files. The right inspector edits properties/components. The bottom RB-Term and diagnostics panes show runtime output and editor errors.
-- The World workspace supports right-drag orbit, WASD camera movement, middle-drag pan, wheel zoom, and click selection. GI baking runs asynchronously with configurable bounces, samples, denoising, SH L1 probes, and progress feedback.
+- Switch profiles from the toolbar or the **Templates / Hub** dialog. Workspace tabs are Code & AI, World & Hammer, Modeler & 2D Studio, Quest & Logic, and Kernel & OS.
+- `Ctrl+1` … `Ctrl+5` selects workspaces. `F5` starts/stops Play-In-Editor. `Shift+F5` launches the 2-player split-screen playtest. `F6` reloads `.rbis` data and scene files from disk. `E` triggers the nearby anvil `mobsi` interaction. `Q` opens the Blender-style viewport quick-action menu. `Ctrl+S` saves the current script; `Ctrl+W` closes the active script tab.
+- The left explorer shows scene services, data entries, and `Project Files` (defaulting to `templates/first-game`). The right inspector provides typed X/Y/Z color-coded numeric spinners, visual color pickers, and component editing.
+- The World workspace supports right-drag orbit, WASD camera movement, middle-drag pan, wheel zoom, click selection, top gizmo/shading bar, RBI Atmos 24h skybox + HDRI/cubemap loader, and Bakery GI baking with `Draft`/`High`/`Ultra` presets, chart padding, `Color Only`/`Dominant Dir`/`Full SH L1` modes, emissive Rose Crystal bounce light, and edge-aware denoising.
 
-## Data and texture tools
+## Voxel, NBT, AI, and Export Tools
 
-The project loader reads `data/**/*.rbis` and `scenes/**/*.rbis` into `DataRegistry`. Play mode advances a fixed tick and a 24-hour village blacksmith schedule. `/reload` swaps parsed item, biome, and loot data while play is active. The texture canvas supports RGBA layers, five blend modes, wrap tiling, mirror axes, Sobel normal maps, and PNG export.
-
-Workspace 3 contains the cuboid and voxel modeler, editable group hierarchy, box UV atlas, mirror/array previews, UV painting, `.rbimesh` crate export, and Minecraft block plus GeckoLib-compatible entity model JSON export. Workspace 4 edits event/condition/action graphs, supports reusable composite nodes, and keeps generated `.rbis` code in a live preview. Workspace 5 can start an installed `qemu-system-x86_64` against a user-selected ISO and display COM1 output; QEMU is optional and its absence is reported with installation guidance. These workspaces do not initialize a GPU for code-only startup.
+- **NBT & Schematics**: Clean-room binary `.nbt` codec, lossless `.rbinbt` text format (`rbinbt "namespace:id" { ... }`), interactive tree editor, and Sponge v2/v3 `.schem` + classic `.schematic` import/export.
+- **Voxel & Texture Packs**: `VoxelChunkEngine` (`16x128x16` 3D Perlin terrain, 6-axis greedy meshing, Marshintine 4-season tinting, Rose Crystals), `VoxelWorldSaveManager` (`.rbicrate` with `level.rbinbt` & RLE `region/r.<rx>.<rz>.rbinbt`), and `TexturePackLoader` (`.rbicrate` / `.zip` gated by root `rbitex.json` `"format": "0.1"`).
+- **AI & Export**: `StudioAiAgent` supports configurable API/Ollama endpoints plus offline RBIScript generation and diagnostic repair with `@file`/`@crate`/`@scene`/`@nbt` context tags and one-click `"Apply to Buffer"`. `GameExporter` supports `--export=standalone`, `--export=vpm`, and `--export=steam`.
 
 ## Packaging and releases
 
-The release workflow builds Linux deb/portable tar.gz, Windows exe/msi/zip, and macOS dmg artifacts. A successful push/merge to `main` publishes a uniquely named `v0.4.0-ci.<run>` prerelease; a `v*` tag publishes the stable release. Release assets include `PKGBUILD`, `build-bsd.sh`, and `SHA256SUMS.txt`.
+The release workflow builds Linux deb/portable tar.gz, Windows exe/msi/zip, and macOS dmg artifacts with custom EDX-Studio icons (`16x16`–`512x512` PNG, `.ico`, `.icns`, `.svg`). A successful push/merge to `main` publishes a uniquely named `v0.5.0-ci.<run>` prerelease; a `v*` tag publishes the stable release. Release assets include `PKGBUILD`, `build-bsd.sh`, and `SHA256SUMS.txt`.
 
 ## License
 
-EDX-Studio is MIT licensed and follows [CLAUDE.md](CLAUDE.md): no GPL-3.0 or LGPL-3.0 source code or assets are incorporated. The embedded LWJGL AWT surface dependency is MIT licensed.
+EDX-Studio is MIT licensed and follows [CLAUDE.md](CLAUDE.md): no GPL-3.0 or LGPL-3.0 source code or assets are incorporated. The embedded LWJGL 3.3.6 dependencies are MIT/BSD licensed.

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-rbicrate"><comment>EDX Studio project crate</comment><glob pattern="*.rbicrate"/></mime-type>
+  <mime-type type="text/x-rbiscript"><comment>RBIScript source</comment><glob pattern="*.rbis"/></mime-type>
+  <mime-type type="application/x-rbinbt"><comment>RBI NBT text</comment><glob pattern="*.rbinbt"/></mime-type>
+  <mime-type type="application/x-minecraft-nbt"><comment>Minecraft NBT data</comment><glob pattern="*.nbt"/><glob pattern="*.dat"/></mime-type>
+  <mime-type type="application/x-minecraft-schematic"><comment>Classic Minecraft schematic</comment><glob pattern="*.schematic"/></mime-type>
+  <mime-type type="application/x-sponge-schematic"><comment>Sponge schematic</comment><glob pattern="*.schem"/></mime-type>
+</mime-info>

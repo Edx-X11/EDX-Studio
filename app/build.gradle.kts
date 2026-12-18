@@ -19,3 +19,15 @@ application {
 tasks.processResources {
     from(rootProject.file("templates")) { into("templates") }
 }
+
+tasks.named<JavaExec>("run") {
+    workingDir = rootProject.projectDir
+}
+
+tasks.register<JavaExec>("generateStudioIcons") {
+    dependsOn(tasks.classes)
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("xyz.etworks.studio.app.StudioIconGenerator")
+    args(layout.buildDirectory.dir("generated/icons").get().asFile.absolutePath)
+    outputs.dir(layout.buildDirectory.dir("generated/icons"))
+}

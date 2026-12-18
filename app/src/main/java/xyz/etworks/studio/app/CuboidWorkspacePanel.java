@@ -56,8 +56,9 @@ final class CuboidWorkspacePanel extends JPanel {
     TextureCanvasPanel textureCanvas() { return uvCanvas; }
     void setTheme(StudioTheme value) {
         theme = value; setBackground(Color.decode(value.background()));
+        StudioLookAndFeel.styleHierarchy(this, value);
+        StudioLookAndFeel.style(tree, value);
         preview.setTheme(value); uvCanvas.setTheme(value);
-        for (Component c : getComponents()) recolor(c);
         repaint();
     }
 

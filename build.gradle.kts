@@ -33,3 +33,11 @@ subprojects {
         useJUnitPlatform()
     }
 }
+
+allprojects {
+    configurations.configureEach {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "org.lwjgl") useVersion("3.3.6")
+        }
+    }
+}

@@ -17,7 +17,7 @@ public final class PieceTableBuffer {
     private int length;
 
     public PieceTableBuffer(String initial) {
-        original = initial == null ? "" : initial;
+        original = normalizeNewlines(initial);
         if (!original.isEmpty()) pieces.add(new Piece(BufferKind.ORIGINAL, 0, original.length()));
         length = original.length();
     }
@@ -26,7 +26,8 @@ public final class PieceTableBuffer {
 
     public void insert(int offset, String text) {
         checkRange(offset, 0);
-        if (text == null || text.isEmpty()) return;
+        text = normalizeNewlines(text);
+        if (text.isEmpty()) return;
         saveUndo();
         int start = additions.length();
         additions.append(text);
@@ -57,6 +58,55 @@ public final class PieceTableBuffer {
         pieces = coalesce(next);
         length -= count;
         redo.clear();
+    }
+
+    /** Replaces one range as a single undoable edit. */
+    public void replace(int offset, int count, String text) {
+        if (count < 0 || offset < 0 || offset > length - count)
+            throw new IndexOutOfBoundsException("Replace range out of bounds");
+        String replacement = normalizeNewlines(text);
+        if (count == 0 && replacement.isEmpty()) return;
+        saveUndo();
+        int end = offset + count;
+        List<Piece> kept = new ArrayList<>();
+        int cursor = 0;
+        for (Piece piece : pieces) {
+            int pieceEnd = cursor + piece.length;
+            if (pieceEnd <= offset || cursor >= end) kept.add(piece);
+            else {
+                if (offset > cursor) kept.add(new Piece(piece.kind, piece.start, offset - cursor));
+                if (end < pieceEnd) kept.add(new Piece(piece.kind, piece.start + end - cursor, pieceEnd - end));
+            }
+            cursor = pieceEnd;
+        }
+        if (!replacement.isEmpty()) {
+            int start = additions.length(); additions.append(replacement);
+            int position = 0, insertion = kept.size();
+            for (int i=0;i<kept.size();i++) { int next=position+kept.get(i).length(); if(offset<=next){insertion=i+(offset>position?1:0);break;}position=next; }
+            if (offset == 0) insertion = 0;
+            kept.add(insertion, new Piece(BufferKind.ADD, start, replacement.length()));
+        }
+        pieces = coalesce(kept); length += replacement.length() - count; redo.clear();
+    }
+
+    /** Converts platform paste line endings to the buffer's canonical LF form. */
+    public static String normalizeNewlines(String text) {
+        return text == null ? "" : text.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
+    /** Resets buffer contents and clears undo/redo history (used when loading a file). */
+    public void reset(String text) {
+        String normalized = normalizeNewlines(text);
+        pieces.clear();
+        additions.setLength(0);
+        undo.clear();
+        redo.clear();
+        if (!normalized.isEmpty()) {
+            int start = 0;
+            additions.append(normalized);
+            pieces.add(new Piece(BufferKind.ADD, start, normalized.length()));
+        }
+        length = normalized.length();
     }
 
     public boolean undo() {

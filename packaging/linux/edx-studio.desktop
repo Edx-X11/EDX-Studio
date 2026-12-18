@@ -1,8 +1,9 @@
 [Desktop Entry]
 Name=EDX-Studio
-Comment=RBIScript, 3D RTX and E_DX Rose workstation
+Comment=RBIScript and RBI project studio
 Exec=edx-studio %F
 Terminal=false
 Type=Application
 Categories=Development;IDE;Game;
-MimeType=application/x-rbicrate;text/x-rbiscript;
+Icon=edx-studio
+MimeType=application/x-rbicrate;text/x-rbiscript;application/x-rbinbt;application/x-minecraft-nbt;application/x-minecraft-schematic;application/x-sponge-schematic;

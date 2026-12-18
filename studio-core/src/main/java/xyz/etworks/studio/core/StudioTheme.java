@@ -12,5 +12,5 @@ public record StudioTheme(
         "E_DX Rose", "#18131D", "#261E2E", "#F472B6", "#C084FC", "#FDF7FA");
 
     public static final StudioTheme ROSE_DAWN = new StudioTheme(
-        "Rose Dawn", "#FDF7FA", "#FFF1F7", "#E04F98", "#9A5AC4", "#18131D");
+        "Rose Dawn", "#FDF7FA", "#F5EBF0", "#BE185D", "#9A5AC4", "#18131D");
 }

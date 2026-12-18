@@ -17,8 +17,14 @@ final class DefaultProjectLocator {
     private DefaultProjectLocator() {}
 
     static Path locate() throws IOException {
-        Path checkout = Path.of("templates", "first-game").toAbsolutePath().normalize();
-        if (Files.isDirectory(checkout)) return checkout;
+        Path base = Path.of("").toAbsolutePath().normalize();
+        for (int up = 0; up < 3 && base != null; up++) {
+            Path candidate = base.resolve("templates").resolve("first-game").normalize();
+            if (Files.isDirectory(candidate) && Files.isRegularFile(candidate.resolve("crate.rbis"))) {
+                return candidate;
+            }
+            base = base.getParent();
+        }
 
         Path extracted = Files.createTempDirectory("edx-studio-first-game-");
         for (String relative : FILES) {

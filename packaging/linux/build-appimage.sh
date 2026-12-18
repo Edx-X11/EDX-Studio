@@ -1,11 +1,14 @@
 #!/bin/sh
 set -eu
-VERSION="${1:-0.4.0}"
+VERSION="${1:-0.5.0}"
 ARCH=$(uname -m)
 APPDIR="build/dist/appimage/EDX-Studio.AppDir"
-mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" dist
-./gradlew installDist --no-daemon -PreleaseVersion="$VERSION"
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/icons/hicolor/512x512/apps" dist
+./gradlew installDist :app:generateStudioIcons --no-daemon -PreleaseVersion="$VERSION"
 cp -r app/build/install/edx-studio/lib/* "$APPDIR/usr/lib/"
+cp app/build/generated/icons/edx-studio-512.png "$APPDIR/edx-studio.png"
+cp app/build/generated/icons/edx-studio-512.png "$APPDIR/usr/share/icons/hicolor/512x512/apps/edx-studio.png"
+cp packaging/linux/edx-studio.desktop "$APPDIR/edx-studio.desktop"
 cat > "$APPDIR/usr/bin/edx-studio" <<'EOF'
 #!/bin/sh
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

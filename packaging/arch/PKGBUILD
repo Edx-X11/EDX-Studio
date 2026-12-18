@@ -1,6 +1,6 @@
 # Maintainer: Maddie/Matta (E_DX)
 pkgname=edx-studio
-pkgver=0.4.0
+pkgver=0.5.0
 pkgrel=1
 pkgdesc="EDX-Studio — Java 21 RBIScript and 3D game studio"
 arch=('x86_64' 'aarch64')
@@ -13,7 +13,7 @@ sha256sums=('SKIP')
 
 build() {
     cd "$srcdir/EDX-Studio-${pkgver}"
-    ./gradlew installDist --no-daemon -PreleaseVersion="$pkgver"
+    ./gradlew installDist :app:generateStudioIcons --no-daemon -PreleaseVersion="$pkgver"
 }
 
 package() {
@@ -26,5 +26,10 @@ package() {
 exec java -Xmx4G -cp "/usr/lib/edx-studio/*" xyz.etworks.studio.app.StudioApp "$@"
 EOF
     chmod 755 "$pkgdir/usr/bin/edx-studio"
+    for size in 16 24 32 48 64 128 256 512; do
+        install -Dm644 "app/build/generated/icons/edx-studio-${size}.png" "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/edx-studio.png"
+    done
+    install -Dm644 packaging/linux/edx-studio.desktop "$pkgdir/usr/share/applications/edx-studio.desktop"
+    install -Dm644 packaging/linux/edx-studio-mime.xml "$pkgdir/usr/share/mime/packages/edx-studio.xml"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
