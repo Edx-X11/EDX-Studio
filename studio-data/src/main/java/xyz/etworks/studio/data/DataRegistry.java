@@ -33,6 +33,10 @@ public final class DataRegistry {
         return entries == null ? Optional.empty() : Optional.ofNullable(entries.get(id));
     }
 
+    public Map<String, DataEntry> entries(String dataType) {
+        return types.getOrDefault(dataType, Map.of());
+    }
+
     public int reloadCount() {
         return types.values().stream().mapToInt(Map::size).sum();
     }

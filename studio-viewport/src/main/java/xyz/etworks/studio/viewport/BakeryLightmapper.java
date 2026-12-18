@@ -2,14 +2,33 @@ package xyz.etworks.studio.viewport;
 
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntConsumer;
 
 public final class BakeryLightmapper {
     public record Settings(int resolution, int bounces, int samples, boolean generateProbes, boolean denoise) {}
-    public record LightProbe(float x, float y, float z, float[] l0, float[] l1) {}
+    /** l0 is RGB; l1 stores RGB for each of the three first-order SH axes. */
+    public record LightProbe(float x, float y, float z, float[] l0, float[] l1) {
+        public LightProbe { l0 = l0.clone(); l1 = l1.clone(); }
+        @Override public float[] l0() { return l0.clone(); }
+        @Override public float[] l1() { return l1.clone(); }
+    }
     public record Result(int resolution, float[] texels, List<LightProbe> probes) {}
 
     public Result bake(Settings settings, float[] sunDirection, float[] sunColor, float[] skyColor) {
+        return bake(settings, sunDirection, sunColor, skyColor, ignored -> {});
+    }
+
+    public CompletableFuture<Result> bakeAsync(Settings settings, float[] sunDirection, float[] sunColor,
+                                                float[] skyColor, IntConsumer progressPercent) {
+        return CompletableFuture.supplyAsync(() -> bake(settings, sunDirection, sunColor, skyColor, progressPercent));
+    }
+
+    public Result bake(Settings settings, float[] sunDirection, float[] sunColor, float[] skyColor,
+                       IntConsumer progressPercent) {
         java.util.Objects.requireNonNull(settings, "settings");
+        java.util.Objects.requireNonNull(progressPercent, "progressPercent");
         validateVector(sunDirection, "sunDirection");
         validateVector(sunColor, "sunColor");
         validateVector(skyColor, "skyColor");
@@ -18,11 +37,14 @@ public final class BakeryLightmapper {
         int resolution = Math.max(16, settings.resolution());
         int texelCount = Math.multiplyExact(Math.multiplyExact(resolution, resolution), 4);
         float[] texels = new float[texelCount];
-        Random random = new Random(0x5ED0B4CE);
+        float[] targetTexels = texels;
         float sunElevation = Math.max(0.0f, sunDirection[1]);
-        for (int y = 0; y < resolution; y++) {
+        AtomicInteger completedRows = new AtomicInteger();
+        AtomicInteger reportedProgress = new AtomicInteger();
+        java.util.stream.IntStream.range(0, resolution).parallel().forEach(y -> {
             for (int x = 0; x < resolution; x++) {
                 float r = 0, g = 0, b = 0;
+                Random random = new Random(0x5ED0B4CEL ^ ((long)y << 32) ^ x);
                 for (int sample = 0; sample < settings.samples(); sample++) {
                     float ndotl = Math.max(0.0f, sunElevation + (random.nextFloat() - 0.5f) * 0.06f);
                     r += sunColor[0] * ndotl;
@@ -37,12 +59,15 @@ public final class BakeryLightmapper {
                     }
                 }
                 int index = (y * resolution + x) * 4;
-                texels[index] = r / settings.samples();
-                texels[index + 1] = g / settings.samples();
-                texels[index + 2] = b / settings.samples();
-                texels[index + 3] = 1.0f;
+                targetTexels[index] = r / settings.samples();
+                targetTexels[index + 1] = g / settings.samples();
+                targetTexels[index + 2] = b / settings.samples();
+                targetTexels[index + 3] = 1.0f;
             }
-        }
+            int percent = completedRows.incrementAndGet() * 100 / resolution;
+            reportedProgress.accumulateAndGet(percent, Math::max);
+            progressPercent.accept(reportedProgress.get());
+        });
         if (settings.denoise()) texels = boxDenoise(texels, resolution);
         java.util.ArrayList<LightProbe> probes = new java.util.ArrayList<>();
         if (settings.generateProbes()) {
@@ -51,7 +76,9 @@ public final class BakeryLightmapper {
                     for (int pz = -12; pz <= 12; pz += 8)
                         probes.add(new LightProbe(px, py, pz,
                             new float[]{skyColor[0] * 0.5f, skyColor[1] * 0.5f, skyColor[2] * 0.5f},
-                            new float[]{sunDirection[0], sunDirection[1], sunDirection[2]}));
+                            new float[]{sunColor[0]*sunDirection[0]*0.488603f, sunColor[1]*sunDirection[0]*0.488603f, sunColor[2]*sunDirection[0]*0.488603f,
+                                sunColor[0]*sunDirection[1]*0.488603f, sunColor[1]*sunDirection[1]*0.488603f, sunColor[2]*sunDirection[1]*0.488603f,
+                                sunColor[0]*sunDirection[2]*0.488603f, sunColor[1]*sunDirection[2]*0.488603f, sunColor[2]*sunDirection[2]*0.488603f}));
         }
         return new Result(resolution, texels, List.copyOf(probes));
     }

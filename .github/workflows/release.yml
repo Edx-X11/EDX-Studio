@@ -2,6 +2,7 @@ name: Release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
 
 permissions:
@@ -17,10 +18,16 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew installDist --no-daemon -PreleaseVersion=${GITHUB_REF_NAME#v}
+      - run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="0.3.0-ci.${GITHUB_RUN_NUMBER}"; fi
+          ./gradlew installDist --no-daemon -PreleaseVersion="$VERSION"
       - run: sudo apt-get update && sudo apt-get install -y fakeroot dpkg-deb
-      - run: packaging/linux/build-linux.sh "${GITHUB_REF_NAME#v}"
-      - run: packaging/linux/build-appimage.sh "${GITHUB_REF_NAME#v}"
+      - run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="0.3.0-ci.${GITHUB_RUN_NUMBER}"; fi
+          packaging/linux/build-linux.sh "$VERSION"
+      - run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="0.3.0-ci.${GITHUB_RUN_NUMBER}"; fi
+          packaging/linux/build-appimage.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-artifacts
@@ -37,7 +44,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - shell: pwsh
         run: |
-          $version = $env:GITHUB_REF_NAME.Substring(1)
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $version = $env:GITHUB_REF_NAME.Substring(1) } else { $version = "0.3.0-ci.$env:GITHUB_RUN_NUMBER" }
           .\gradlew.bat installDist --no-daemon "-PreleaseVersion=$version"
           ./packaging/windows/package-windows.ps1 -Version $version
       - uses: actions/upload-artifact@v4
@@ -54,8 +61,10 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew installDist --no-daemon -PreleaseVersion=${GITHUB_REF_NAME#v}
-      - run: packaging/macos/package-macos.sh "${GITHUB_REF_NAME#v}"
+      - run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="0.3.0-ci.${GITHUB_RUN_NUMBER}"; fi
+          ./gradlew installDist --no-daemon -PreleaseVersion="$VERSION"
+          packaging/macos/package-macos.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-artifacts
@@ -74,6 +83,9 @@ jobs:
       - run: cd release-assets && sha256sum * > SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v0.3.0-ci.{0}', github.run_number) }}
+          target_commitish: ${{ github.sha }}
+          name: EDX-Studio ${{ github.ref_type == 'tag' && github.ref_name || format('v0.3.0-ci.{0}', github.run_number) }}
           generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
+          prerelease: ${{ github.ref_type != 'tag' || contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
           files: release-assets/*

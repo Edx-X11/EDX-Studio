@@ -12,7 +12,12 @@ import java.util.Set;
 
 public final class StudioApp {
     public static void main(String[] args) {
-        Path projectPath = Path.of("templates/first-game");
+        Path projectPath;
+        try { projectPath = DefaultProjectLocator.locate(); }
+        catch (java.io.IOException failure) {
+            System.err.println("[EDX-Studio] Starter project unavailable: " + failure.getMessage());
+            projectPath = Path.of("templates/first-game");
+        }
         ProjectHub.ProjectProfile initialProfile = ProjectHub.ProjectProfile.CODE_ONLY;
         Path exportDir = null;
         String namespace = "rbi";
@@ -54,7 +59,7 @@ public final class StudioApp {
                 + ", project=" + selectedProjectPath);
             return;
         }
-        SwingUtilities.invokeLater(() -> showProjectHub(selectedProjectPath, selectedProfile));
+        SwingUtilities.invokeLater(() -> new StudioMainWindow(selectedProjectPath, selectedProfile).show());
     }
 
     private static void showProjectHub(Path projectPath, ProjectHub.ProjectProfile initialProfile) {
