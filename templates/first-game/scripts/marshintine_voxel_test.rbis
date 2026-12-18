@@ -1,0 +1,29 @@
+// marshintine_voxel_test.rbis — Tests Worldgen, Blocks, Biomes & F6 Hot-Reload
+
+worldgen "marshintine:highland_alpha" {
+    generator: :octave_perlin_3d,
+    seed_source: :rbi_seedgen,
+    sea_level: 64,
+    overhang_factor: 1.45,
+    season_length_days: 7
+}
+
+data_block "marshintine:rose_crystal_lantern" {
+    name: "Rose Quartz Lantern",
+    hardness: 1.5,
+    light_emission: 14,
+    light_color: #F472B6,
+    particles: :floating_rose_sparks
+}
+
+data_biome "marshintine:misty_loch" {
+    temperature: 0.55,
+    downfall: 0.75,
+    seasonal_tint: {
+        spring: #F9A8D4,
+        summer: #4ADE80,
+        autumn: #FB923C,
+        winter: #E0F2FE
+    },
+    structures: [ "structures/ruined_shrine.rbinbt" ]
+}

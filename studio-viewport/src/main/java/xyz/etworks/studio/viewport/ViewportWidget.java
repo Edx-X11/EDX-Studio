@@ -7,6 +7,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.MouseMotionAdapter;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -15,6 +16,13 @@ import java.util.function.Consumer;
 public final class ViewportWidget extends JPanel {
     public enum ShadingMode { WIREFRAME, SHADED, LIT_GI }
     public enum GizmoMode { MOVE, ROTATE, SCALE }
+
+    /** Minimal input seam for headless voxel gameplay controllers. */
+    public interface VoxelInput {
+        void onLook(float deltaYaw, float deltaPitch);
+        void onPrimary();
+        void onSecondary();
+    }
 
     private final JPanel renderHost = new JPanel(new BorderLayout());
     private final JLabel hud = new JLabel("Stopped", SwingConstants.CENTER);
@@ -34,6 +42,10 @@ public final class ViewportWidget extends JPanel {
     private boolean showProbes = true;
     private boolean gridSnap;
     private BakeryLightmapper.Result latestBake;
+    private volatile VoxelInput voxelInput;
+    private volatile boolean voxelPlayMode;
+    private boolean voxelDragging;
+    private int lastVoxelX, lastVoxelY;
 
     public ViewportWidget(StudioTheme theme, Consumer<String> log, Consumer<Integer> selection) {
         super(new BorderLayout());
@@ -50,6 +62,28 @@ public final class ViewportWidget extends JPanel {
         add(legend, BorderLayout.NORTH);
         add(renderHost, BorderLayout.CENTER);
         add(hud, BorderLayout.SOUTH);
+        addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) {
+                if (!voxelPlayMode || voxelInput == null) return;
+                requestFocusInWindow();
+                lastVoxelX = e.getX();
+                lastVoxelY = e.getY();
+                voxelDragging = true;
+                if (e.getButton() == MouseEvent.BUTTON1) voxelInput.onPrimary();
+                if (e.getButton() == MouseEvent.BUTTON3) voxelInput.onSecondary();
+            }
+            @Override public void mouseReleased(MouseEvent e) { voxelDragging = false; }
+        });
+        addMouseMotionListener(new MouseMotionAdapter() {
+            @Override public void mouseDragged(MouseEvent e) {
+                if (!voxelPlayMode || !voxelDragging || voxelInput == null) return;
+                float dx = e.getX() - lastVoxelX;
+                float dy = e.getY() - lastVoxelY;
+                lastVoxelX = e.getX();
+                lastVoxelY = e.getY();
+                voxelInput.onLook(dx * 0.25f, -dy * 0.25f);
+            }
+        });
         try {
             renderer = new ViewportRenderer(this.selection);
             renderer.setEntities(entities);
@@ -90,6 +124,22 @@ public final class ViewportWidget extends JPanel {
 
     public void setMovementInput(BiConsumer<Float, Float> listener) {
         if (renderer != null) renderer.setMovementInput(listener);
+    }
+
+    /** Enables first-person input routing; passing null exits voxel play mode. */
+    public void setVoxelInput(VoxelInput listener, boolean enabled) {
+        voxelInput = enabled ? listener : null;
+        voxelPlayMode = enabled && listener != null;
+        voxelDragging = false;
+        if (renderer != null) renderer.setVoxelPlayMode(voxelPlayMode);
+        if (softwarePreview != null) softwarePreview.repaint();
+    }
+
+    public void setVoxelHud(String value) {
+        String text = value == null ? "" : value;
+        hud.setText(text);
+        if (renderer != null) renderer.setHud(text);
+        renderHost.repaint();
     }
 
     public void setSceneBackground(String color) {

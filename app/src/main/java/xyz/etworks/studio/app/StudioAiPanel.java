@@ -1,29 +1,45 @@
 package xyz.etworks.studio.app;
 
+import xyz.etworks.studio.core.CliAgentBridge;
 import xyz.etworks.studio.core.StudioAiAgent;
 import xyz.etworks.studio.core.StudioTheme;
 
 import javax.swing.*;
 import java.awt.*;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /** Dockable AI assistant with configurable provider/endpoint and unified diff apply into PieceTableBuffer. */
 final class StudioAiPanel extends JPanel {
+    record AgentLaunchRequest(CliAgentBridge.CliAgentKind kind, String prompt, Path projectDir) {}
+
     private final JComboBox<StudioAiAgent.Provider> providerBox = new JComboBox<>(StudioAiAgent.Provider.values());
     private final JTextField endpointField = new JTextField("http://localhost:11434", 18);
     private final JTextField modelField = new JTextField("built-in", 10);
     private final JTextArea prompt = new JTextArea(3, 30);
     private final JTextArea diff = new JTextArea();
     private final JLabel status = new JLabel("Offline RBIScript assistant · no API key or network required");
+    private final JPanel cliRow = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 2));
+    private final CliAgentBridge cliBridge = new CliAgentBridge();
+    private final Consumer<AgentLaunchRequest> cliLauncher;
     private RbiEditorPanel editor;
     private StudioAiAgent.Proposal pending;
     private StudioTheme theme;
+    private Path projectDir;
 
     StudioAiPanel(RbiEditorPanel editor, StudioTheme theme) {
+        this(editor, theme, null, null);
+    }
+
+    StudioAiPanel(RbiEditorPanel editor, StudioTheme theme, Path projectDir,
+                  Consumer<AgentLaunchRequest> cliLauncher) {
         super(new BorderLayout(8, 8));
         this.editor = editor;
         this.theme = theme;
+        this.projectDir = projectDir;
+        this.cliLauncher = cliLauncher;
         var detected = StudioAiAgent.Configuration.fromEnvironment(System.getenv());
         providerBox.setSelectedItem(detected.provider());
         if (!detected.endpoint().isBlank()) endpointField.setText(detected.endpoint());
@@ -62,6 +78,11 @@ final class StudioAiPanel extends JPanel {
         actions.add(generate);
         actions.add(apply);
         actions.add(reject);
+        buildCliRow();
+
+        JPanel bottom = new JPanel(new BorderLayout(4, 4));
+        bottom.add(cliRow, BorderLayout.NORTH);
+        bottom.add(actions, BorderLayout.SOUTH);
 
         JPanel top = new JPanel(new BorderLayout(4, 4));
         JPanel promptHeader = new JPanel(new BorderLayout());
@@ -69,7 +90,7 @@ final class StudioAiPanel extends JPanel {
         promptHeader.add(new JLabel("Ask for an RBIScript edit or diagnostic fix. Tags: @file @crate @scene @nbt @kernel"), BorderLayout.SOUTH);
         top.add(promptHeader, BorderLayout.NORTH);
         top.add(new JScrollPane(prompt), BorderLayout.CENTER);
-        top.add(actions, BorderLayout.SOUTH);
+        top.add(bottom, BorderLayout.SOUTH);
 
         add(top, BorderLayout.NORTH);
         add(new JScrollPane(diff), BorderLayout.CENTER);
@@ -79,6 +100,43 @@ final class StudioAiPanel extends JPanel {
     }
 
     void setEditor(RbiEditorPanel editor) { this.editor = editor; }
+
+    void setProjectDirectory(Path directory) {
+        this.projectDir = directory == null ? null : directory.toAbsolutePath().normalize();
+        buildCliRow();
+    }
+
+    private void buildCliRow() {
+        cliRow.removeAll();
+        cliRow.add(new JLabel("Terminal Agents (RB-Term)"));
+        JButton rbTerm = new JButton("RB-Term");
+        rbTerm.setToolTipText("Launch the current prompt in a terminal coding agent");
+        rbTerm.addActionListener(e -> requestLaunch(CliAgentBridge.CliAgentKind.OPENCODE));
+        cliRow.add(rbTerm);
+        for (CliAgentBridge.DetectedAgent agent : cliBridge.detectInstalledAgents()) {
+            JButton button = new JButton(agent.kind().displayName);
+            button.setEnabled(agent.installed());
+            button.setToolTipText(agent.resolvedPath());
+            button.addActionListener(e -> requestLaunch(agent.kind()));
+            cliRow.add(button);
+        }
+        cliRow.revalidate();
+        cliRow.repaint();
+    }
+
+    private void requestLaunch(CliAgentBridge.CliAgentKind kind) {
+        if (projectDir == null) {
+            status.setText("Open a project folder before launching terminal agents.");
+            return;
+        }
+        String initialPrompt = prompt.getText().trim();
+        if (cliLauncher != null) {
+            cliLauncher.accept(new AgentLaunchRequest(kind, initialPrompt, projectDir));
+            status.setText("Launched " + kind.displayName + " in " + projectDir.getFileName());
+        } else {
+            status.setText("Prepared " + kind.displayName + " command for " + projectDir.getFileName());
+        }
+    }
 
     void setTheme(StudioTheme theme) {
         this.theme = theme;

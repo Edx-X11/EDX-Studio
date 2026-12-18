@@ -21,6 +21,14 @@ class GameExporterTest {
             assertNotNull(zip.getEntry("project.rbicrate"));
             assertNotNull(zip.getEntry("run.sh"));
             assertNotNull(zip.getEntry("run.bat"));
+            String script = new String(zip.getInputStream(zip.getEntry("run.sh")).readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(script.contains("--game=marshintine"));
+            assertTrue(script.contains("--world=save/marshintine.rbicrate"));
+            String readme = new String(zip.getInputStream(zip.getEntry("README.txt")).readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(readme.contains("TITLE_SCREEN"));
+            assertTrue(readme.contains("Save and quit"));
         }
         assertFalse(report.files().isEmpty());
     }

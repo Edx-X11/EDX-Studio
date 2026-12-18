@@ -37,11 +37,11 @@ public final class GameExporter {
             new CrateProjectManager().packCrate(project, crate);
             Path launchSh = stage.resolve("run.sh");
             Files.writeString(launchSh,
-                "#!/bin/sh\nset -eu\nMODE=\"${1:-client}\"\ncase \"$MODE\" in\n  client) shift || true; exec java -cp \"$PWD/lib/*\" xyz.etworks.studio.app.StudioApp --project=project \"$@\";;\n  --headless|--server) shift; exec java -cp \"$PWD/lib/*\" xyz.etworks.studio.app.StudioApp --project=project --headless --server \"$@\";;\n  *) echo 'Usage: run.sh [client|--server]' >&2; exit 2;;\nesac\n",
+                "#!/bin/sh\nset -eu\nMODE=\"${1:-client}\"\ncase \"$MODE\" in\n  client) shift || true; exec java -cp \"$PWD/lib/*\" xyz.etworks.studio.app.StudioApp --project=project --game=marshintine --world=save/marshintine.rbicrate \"$@\";;\n  --headless|--server) shift; exec java -cp \"$PWD/lib/*\" xyz.etworks.studio.app.StudioApp --project=project --headless --server \"$@\";;\n  *) echo 'Usage: run.sh [client|--server]' >&2; exit 2;;\nesac\n",
                 StandardCharsets.UTF_8);
             Path launchBat = stage.resolve("run.bat");
             Files.writeString(launchBat,
-                "@echo off\r\nif \"%1\"==\"--server\" (\r\n  java -cp \"%~dp0lib\\*\" xyz.etworks.studio.app.StudioApp --project=project --headless --server\r\n) else (\r\n  java -cp \"%~dp0lib\\*\" xyz.etworks.studio.app.StudioApp --project=project %*\r\n)\r\n",
+                "@echo off\r\nif \"%1\"==\"--server\" (\r\n  java -cp \"%~dp0lib\\*\" xyz.etworks.studio.app.StudioApp --project=project --headless --server\r\n) else (\r\n  java -cp \"%~dp0lib\\*\" xyz.etworks.studio.app.StudioApp --project=project --game=marshintine --world=save/marshintine.rbicrate %*\r\n)\r\n",
                 StandardCharsets.UTF_8);
             copyTree(project, stage.resolve("project"));
             List<String> diagnostics = new ArrayList<>();
@@ -56,8 +56,9 @@ public final class GameExporter {
                     StandardCharsets.UTF_8);
                 diagnostics.add("installDist runtime lib directory not found; staged placeholder lib/README.txt.");
             }
+            Files.createDirectories(stage.resolve("save"));
             Files.writeString(stage.resolve("README.txt"),
-                "EDX-Studio standalone package. Keep project.rbicrate with manifest.sha256 for archive verification. Run ./run.sh client (or run.bat) or ./run.sh --server. A Java 21 runtime is required.\n",
+                "EDX-Studio standalone package. Run ./run.sh client (or run.bat) to boot Marshintine directly into TITLE_SCREEN; Save and quit writes verified region chunks to save/marshintine.rbicrate. ./run.sh --server stays headless. Keep project.rbicrate with manifest.sha256 for archive verification. A Java 21 runtime is required.\n",
                 StandardCharsets.UTF_8);
             zipDirectory(stage, output);
             return report(output, stage, diagnostics);

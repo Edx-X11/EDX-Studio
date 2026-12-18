@@ -28,6 +28,8 @@ public final class StudioApp {
         String namespace = "rbi";
         String steamAppId = "";
         boolean openHub = false;
+        String gameMode = null;
+        Path worldFile = null;
 
         for (String arg : args) {
             if (arg.startsWith("--profile=")) {
@@ -49,8 +51,13 @@ public final class StudioApp {
                 steamAppId = arg.substring("--steam-app-id=".length());
             } else if (arg.equals("--hub")) {
                 openHub = true;
+            } else if (arg.startsWith("--game=")) {
+                gameMode = arg.substring("--game=".length()).toLowerCase(Locale.ROOT);
+            } else if (arg.startsWith("--world=")) {
+                worldFile = Path.of(arg.substring("--world=".length()));
             } else if (arg.equals("--help")) {
                 System.out.println("Usage: edx-studio [--profile=<...>] [--project=PATH] [--hub]");
+                System.out.println("  --game=marshintine [--world=PATH] [--project=PATH]");
                 System.out.println("  --target=mc-datapack [--export-dir=PATH] [--namespace=rbi]");
                 System.out.println("  --export=standalone|vpm|steam [--export-dir=PATH] [--namespace=rbi] [--steam-app-id=ID]");
                 return;
@@ -64,6 +71,11 @@ public final class StudioApp {
 
         if (contains(args, "--headless") || contains(args, "--server")) {
             System.out.println("[EDX-Studio] Headless/server mode: 3D viewport disabled");
+            return;
+        }
+        if (gameMode != null) {
+            if (!"marshintine".equals(gameMode)) throw new IllegalArgumentException("Unknown game mode: " + gameMode);
+            MarshintineStandalone.launch(projectPath, worldFile);
             return;
         }
         final ProjectHub.ProjectProfile selectedProfile = initialProfile;

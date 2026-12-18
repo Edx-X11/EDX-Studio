@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-VERSION="${1:-0.5.1}"
+VERSION="${1:-0.6.0}"
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 ARCH=$(uname -m)
 STAGE="build/dist/bsd/stage"

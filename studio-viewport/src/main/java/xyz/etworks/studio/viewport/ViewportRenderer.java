@@ -29,6 +29,7 @@ public final class ViewportRenderer extends AWTGLCanvas {
     private volatile BakeryLightmapper.Result pendingBake;
     private BakeryLightmapper.Result uploadedBake;
     private volatile BiConsumer<Float, Float> movementInput = (x, z) -> {};
+    private volatile boolean voxelPlayMode;
     private volatile float orbitPhase;
     private volatile float[] lastViewProjection;
     private volatile float[] clearColor = {.075f, .055f, .09f};
@@ -50,6 +51,7 @@ public final class ViewportRenderer extends AWTGLCanvas {
         setFocusable(true);
         addMouseListener(new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) {
+                if (voxelPlayMode) return;
                 requestFocusInWindow();
                 dragButton = e.getButton();
                 lastX = e.getX();
@@ -66,6 +68,7 @@ public final class ViewportRenderer extends AWTGLCanvas {
         });
         addMouseMotionListener(new MouseMotionAdapter() {
             @Override public void mouseDragged(MouseEvent e) {
+                if (voxelPlayMode) return;
                 int dx = e.getX() - lastX, dy = e.getY() - lastY;
                 lastX = e.getX();
                 lastY = e.getY();
@@ -78,9 +81,13 @@ public final class ViewportRenderer extends AWTGLCanvas {
                 }
             }
         });
-        addMouseWheelListener(e -> distance = Math.clamp(distance + (float) e.getPreciseWheelRotation(), 5f, 60f));
+        addMouseWheelListener(e -> {
+            if (voxelPlayMode) return;
+            distance = Math.clamp(distance + (float) e.getPreciseWheelRotation(), 5f, 60f);
+        });
         addKeyListener(new KeyAdapter() {
             @Override public void keyPressed(KeyEvent e) {
+                if (voxelPlayMode) return;
                 float step = (e.isShiftDown() ? 2.2f : 1.0f) * flySpeed;
                 float forwardX = (float) Math.sin(yaw), forwardZ = (float) Math.cos(yaw);
                 if (e.getKeyCode() == KeyEvent.VK_W) { targetX += forwardX * step; targetZ += forwardZ * step; }
@@ -207,6 +214,7 @@ public final class ViewportRenderer extends AWTGLCanvas {
     public String hud() { return hud; }
     public void applyLightmap(BakeryLightmapper.Result result) { if (result != null && result.texels().length >= 4) pendingBake = result; }
     public void setMovementInput(BiConsumer<Float, Float> listener) { movementInput = listener == null ? (x, z) -> {} : listener; }
+    public void setVoxelPlayMode(boolean enabled) { voxelPlayMode = enabled; }
     public void setOrbitPhase(float phase) { orbitPhase = phase; }
     public void setEnvironment(EnvironmentSettings value) { if (value != null) environment = value; }
     public void setShadingMode(ViewportWidget.ShadingMode mode) { if (mode != null) shadingMode = mode; }

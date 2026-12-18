@@ -1,5 +1,7 @@
 package xyz.etworks.studio.app;
 
+import xyz.etworks.studio.core.CliAgentBridge;
+import xyz.etworks.studio.core.ProjectFileWatcher;
 import xyz.etworks.studio.core.ProjectHub;
 import xyz.etworks.studio.core.StudioTheme;
 import xyz.etworks.studio.core.WorkspaceState;
@@ -10,6 +12,7 @@ import xyz.etworks.studio.tools.GameExporter;
 import xyz.etworks.studio.viewport.BakeryLightmapper;
 import xyz.etworks.studio.viewport.EnvironmentSettings;
 import xyz.etworks.studio.viewport.LightmapBakeController;
+import xyz.etworks.studio.viewport.VoxelChunkEngine;
 import xyz.etworks.studio.viewport.ViewportWidget;
 
 import javax.swing.*;
@@ -33,6 +36,11 @@ final class StudioMainWindow {
     }
     private record NodeRef(String kind, String id) {
         @Override public String toString() { return id; }
+    }
+
+    private static final class VoxelInputState {
+        boolean forward, backward, left, right, jump, sprint;
+        void clear() { forward = backward = left = right = jump = sprint = false; }
     }
 
     private final JFrame frame;
@@ -70,6 +78,10 @@ final class StudioMainWindow {
     private EnvironmentPanel environmentPanel;
     private VulkanStatusPanel vulkanPanel;
     private ViewportWidget viewport;
+    private ProjectFileWatcher projectWatcher;
+    private MarshintineVoxelSession voxelSession;
+    private final VoxelInputState voxelInput = new VoxelInputState();
+    private boolean voxelPlaying;
     private Timer simulationTimer;
     private long lastFpsTime = System.nanoTime();
     private int frameCount;
@@ -99,6 +111,7 @@ final class StudioMainWindow {
             log("Project load error: " + ex.getMessage());
         }
         buildWindow();
+        startProjectWatcher();
         rebuildWorkspaceTabs();
         refreshExplorer();
         showInspector(new NodeRef("entity", "Workspace"));
@@ -154,6 +167,12 @@ final class StudioMainWindow {
         JButton play = new JButton("▶ Play (F5)");
         play.addActionListener(e -> togglePlay());
         toolbar.add(play);
+        JButton saveWorld = new JButton("Save World");
+        saveWorld.addActionListener(e -> saveVoxelWorld());
+        toolbar.add(saveWorld);
+        JButton loadWorld = new JButton("Load World");
+        loadWorld.addActionListener(e -> loadVoxelWorld());
+        toolbar.add(loadWorld);
         JButton reload = new JButton("/reload (F6)");
         reload.addActionListener(e -> reloadProject());
         toolbar.add(reload);
@@ -181,6 +200,7 @@ final class StudioMainWindow {
         profileBox.addActionListener(e -> {
             ProjectHub.ProjectProfile selected = (ProjectHub.ProjectProfile) profileBox.getSelectedItem();
             if (selected == null) return;
+            if (voxelPlaying) stopVoxelPlay();
             if (runtime != null && runtime.snapshot().playing()) {
                 runtime.stop();
                 if (simulationTimer != null) simulationTimer.stop();
@@ -408,7 +428,7 @@ final class StudioMainWindow {
         if (!openSessions.isEmpty()) activateEditorTab();
 
         tools.addTab("Scripts", scriptTabs);
-        aiPanel = new StudioAiPanel(editor, theme);
+        aiPanel = new StudioAiPanel(editor, theme, projectPath, this::launchCliAgent);
         tools.addTab("AI Assistant & Diff", aiPanel);
         nbtWorkspace = new NbtWorkspacePanel(theme);
         tools.addTab("NBT & Schematics", nbtWorkspace);
@@ -532,6 +552,23 @@ final class StudioMainWindow {
         bind("shift F5", "playtest", this::startLocalPlaytest);
         bind("Q", "quick-actions", this::showQuickActions);
         bind("F6", "reload", this::reloadProject);
+        bindVoxelMovement(KeyEvent.VK_W, "voxel-forward",
+            () -> voxelInput.forward = true, () -> voxelInput.forward = false);
+        bindVoxelMovement(KeyEvent.VK_S, "voxel-backward",
+            () -> voxelInput.backward = true, () -> voxelInput.backward = false);
+        bindVoxelMovement(KeyEvent.VK_A, "voxel-left",
+            () -> voxelInput.left = true, () -> voxelInput.left = false);
+        bindVoxelMovement(KeyEvent.VK_D, "voxel-right",
+            () -> voxelInput.right = true, () -> voxelInput.right = false);
+        bindVoxelMovement(KeyEvent.VK_SPACE, "voxel-jump",
+            () -> voxelInput.jump = true, () -> voxelInput.jump = false);
+        bindVoxelMovement(KeyEvent.VK_SHIFT, "voxel-sprint",
+            () -> voxelInput.sprint = true, () -> voxelInput.sprint = false);
+        for (int slot = 1; slot <= 9; slot++) {
+            final int selected = slot - 1;
+            bindVoxelMovement(KeyEvent.VK_0 + slot, "voxel-slot-" + slot,
+                () -> { if (voxelSession != null) voxelSession.selectSlot(selected); }, () -> { });
+        }
         bind("control S", "save", this::saveScript);
         bind("E", "mobsi", () -> {
             if (runtime != null && runtime.interact()) log("mobsi: anvil interaction · +10 score");
@@ -549,7 +586,37 @@ final class StudioMainWindow {
         });
     }
 
+    private void bindVoxelMovement(int keyCode, String actionName, Runnable onPress, Runnable onRelease) {
+        InputMap inputMap = frame.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        ActionMap actionMap = frame.getRootPane().getActionMap();
+        inputMap.put(KeyStroke.getKeyStroke(keyCode, 0), actionName + ".press");
+        inputMap.put(KeyStroke.getKeyStroke(keyCode, 0, true), actionName + ".release");
+        actionMap.put(actionName + ".press", new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (!voxelKeysActive()) return;
+                onPress.run();
+            }
+        });
+        actionMap.put(actionName + ".release", new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (!voxelKeysActive()) return;
+                onRelease.run();
+            }
+        });
+    }
+
+    private boolean voxelKeysActive() {
+        if (!voxelPlaying || voxelSession == null) return false;
+        Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+        return !(focus instanceof javax.swing.text.JTextComponent);
+    }
+
     private void togglePlay() {
+        if (voxelPlayAvailable()) {
+            if (voxelPlaying) stopVoxelPlay();
+            else startVoxelPlay();
+            return;
+        }
         if (runtime == null) return;
         if (runtime.snapshot().playing()) {
             runtime.stop();
@@ -679,6 +746,13 @@ final class StudioMainWindow {
     }
 
     private void tickSimulation() {
+        if (voxelPlaying && voxelSession != null) {
+            voxelSession.tick(0.05,
+                voxelInput.forward, voxelInput.backward, voxelInput.left, voxelInput.right,
+                voxelInput.jump, voxelInput.sprint);
+            updateVoxelHud();
+            return;
+        }
         runtime.tick();
         frameCount++;
         long now = System.nanoTime();
@@ -698,6 +772,102 @@ final class StudioMainWindow {
         if (viewport != null) viewport.setHud(snap, fps);
     }
 
+    private boolean voxelPlayAvailable() {
+        Object profile = profileBox.getSelectedItem();
+        return viewport != null && (profile == ProjectHub.ProjectProfile.GAME_3D
+            || profile == ProjectHub.ProjectProfile.ALL_IN_ONE);
+    }
+
+    private Path voxelWorldFile() {
+        return projectPath.resolve("save").resolve("marshintine.rbicrate");
+    }
+
+    private void startVoxelPlay() {
+        if (voxelSession == null) {
+            try {
+                voxelSession = new MarshintineVoxelSession(voxelWorldFile(), 0x4D415253L,
+                    VoxelChunkEngine.Season.SPRING);
+            } catch (IOException failure) {
+                log("Marshintine world load failed: " + failure.getMessage());
+                return;
+            }
+        }
+        if (runtime != null && runtime.snapshot().playing()) runtime.stop();
+        voxelPlaying = true;
+        wireVoxelInput(true);
+        simulationTimer = new Timer(50, e -> tickSimulation());
+        simulationTimer.start();
+        log("Marshintine voxel play started · WASD move · Space jump · Shift sprint · drag look · L/R click break/place.");
+        updateVoxelHud();
+    }
+
+    private void stopVoxelPlay() {
+        voxelPlaying = false;
+        voxelInput.clear();
+        wireVoxelInput(false);
+        if (simulationTimer != null) simulationTimer.stop();
+        if (voxelSession != null) {
+            try {
+                int dirty = voxelSession.save();
+                log("Marshintine regions saved (" + dirty + " dirty chunks flushed).");
+            } catch (IOException failure) {
+                log("Marshintine world save failed: " + failure.getMessage());
+            }
+        }
+        updateVoxelHud();
+    }
+
+    private void wireVoxelInput(boolean enabled) {
+        if (viewport == null) return;
+        viewport.setVoxelInput(enabled ? new ViewportWidget.VoxelInput() {
+            @Override public void onLook(float deltaYaw, float deltaPitch) {
+                if (voxelPlaying && voxelSession != null) voxelSession.look(deltaYaw, deltaPitch);
+            }
+            @Override public void onPrimary() {
+                if (voxelPlaying && voxelSession != null && voxelSession.breakBlock()) updateVoxelHud();
+            }
+            @Override public void onSecondary() {
+                if (voxelPlaying && voxelSession != null && voxelSession.placeBlock()) updateVoxelHud();
+            }
+        } : null, enabled);
+    }
+
+    private void updateVoxelHud() {
+        if (voxelSession == null) {
+            status.setText("Marshintine world not loaded · press F5 in a 3D profile to generate one");
+            return;
+        }
+        String hud = (voxelPlaying ? "PLAY · " : "STOPPED · ") + voxelSession.hudText();
+        status.setText(hud);
+        if (viewport != null) viewport.setVoxelHud(hud);
+    }
+
+    private void saveVoxelWorld() {
+        if (voxelSession == null) {
+            log("Start Marshintine voxel play (F5) or load a world before saving.");
+            return;
+        }
+        try {
+            int dirty = voxelSession.save();
+            log("Saved " + voxelSession.saveFile() + " (" + dirty + " dirty chunks written to region crate).");
+            updateVoxelHud();
+        } catch (IOException failure) {
+            log("World save failed: " + failure.getMessage());
+        }
+    }
+
+    private void loadVoxelWorld() {
+        if (voxelPlaying) stopVoxelPlay();
+        try {
+            voxelSession = new MarshintineVoxelSession(voxelWorldFile(), 0x4D415253L,
+                VoxelChunkEngine.Season.SPRING);
+            log("Loaded world regions from " + voxelWorldFile());
+            updateVoxelHud();
+        } catch (IOException failure) {
+            log("World load failed: " + failure.getMessage());
+        }
+    }
+
     private void reloadProject() {
         if (runtime == null) return;
         try {
@@ -711,6 +881,63 @@ final class StudioMainWindow {
             log("/reload completed · " + snapshot.loadedDataEntries() + " data entries hot-swapped from disk.");
         } catch (IOException | RuntimeException ex) {
             log("/reload failed: " + ex.getMessage());
+        }
+    }
+
+    private void startProjectWatcher() {
+        closeProjectWatcher();
+        try {
+            projectWatcher = new ProjectFileWatcher(projectPath, changed ->
+                SwingUtilities.invokeLater(() -> onProjectFilesChanged(changed)));
+            projectWatcher.start();
+            log("Live disk reload armed for " + projectPath + " (250 ms debounce).");
+        } catch (IOException failure) {
+            log("Live disk reload unavailable: " + failure.getMessage());
+        }
+    }
+
+    private void closeProjectWatcher() {
+        if (projectWatcher != null) {
+            projectWatcher.close();
+            projectWatcher = null;
+        }
+    }
+
+    private void onProjectFilesChanged(java.util.Set<Path> changed) {
+        boolean reloadData = false;
+        for (Path file : changed) {
+            Path key = file.toAbsolutePath().normalize();
+            EditorTabSession session = findSessionByPath(key);
+            if (session == null) {
+                reloadData = true;
+                continue;
+            }
+            if (session.dirty()) {
+                log("Live reload skipped for unsaved buffer " + key.getFileName());
+                reloadData = true;
+                continue;
+            }
+            try {
+                String source = Files.readString(key, StandardCharsets.UTF_8);
+                session.editor().loadSource(source);
+                session.markSaved();
+                refreshEditorTabTitle(session);
+                log("Live reload refreshed clean buffer " + key.getFileName());
+                reloadData = true;
+            } catch (IOException failure) {
+                log("Live reload failed for " + key.getFileName() + ": " + failure.getMessage());
+            }
+        }
+        if (reloadData) reloadProject();
+    }
+
+    private void launchCliAgent(StudioAiPanel.AgentLaunchRequest request) {
+        try {
+            Process process = new CliAgentBridge().launchAgent(request.kind(), request.projectDir(), request.prompt());
+            log("Launched " + request.kind().displayName + " (pid " + process.pid() + ") with prompt: "
+                + (request.prompt().isBlank() ? "<empty>" : request.prompt()));
+        } catch (IOException | RuntimeException failure) {
+            log("CLI agent launch failed: " + failure.getMessage());
         }
     }
 
@@ -877,15 +1104,19 @@ final class StudioMainWindow {
     }
 
     private void loadProjectFolder(Path dir) {
+        if (voxelPlaying) stopVoxelPlay();
+        closeProjectWatcher();
         projectPath = dir.toAbsolutePath().normalize();
         try {
             runtime = new FirstGameRuntime(projectPath);
+            if (aiPanel != null) aiPanel.setProjectDirectory(projectPath);
             if (viewport != null) {
                 viewport.setEntities(runtime.snapshot().entities());
                 viewport.setMovementInput(runtime::move);
                 viewport.setSceneBackground(runtime.snapshot().background());
             }
             refreshExplorer();
+            startProjectWatcher();
             log("Opened project " + projectPath);
         } catch (IOException ex) {
             log("Open failed: " + ex.getMessage());
@@ -1196,6 +1427,9 @@ final class StudioMainWindow {
         for (EditorTabSession session : List.copyOf(openSessions)) {
             if (!confirmDiscard(session)) return;
         }
+        if (voxelPlaying) stopVoxelPlay();
+        else if (voxelSession != null && voxelSession.unsavedChunkCount() > 0) saveVoxelWorld();
+        closeProjectWatcher();
         if (simulationTimer != null) simulationTimer.stop();
         if (viewport != null) viewport.stop();
         if (localPlaytest != null) localPlaytest.close();

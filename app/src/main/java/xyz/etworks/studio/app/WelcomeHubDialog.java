@@ -27,6 +27,9 @@ final class WelcomeHubDialog {
         new TemplateCard("Voxel & Modding Crate", ProjectHub.ProjectProfile.MODDING,
             "Cuboid/Bone UV modeler, 2D Texture Studio, Quest logic graph, and .rbicrate packing.",
             "3D Modeler + Texture Studio"),
+        new TemplateCard("Marshintine Voxel Sandbox (Alpha)", ProjectHub.ProjectProfile.GAME_3D,
+            "First-person block sandbox: 9-slot hotbar, break/place, CPU lighting, mob goals, and region .rbicrate saves.",
+            "CPU gameplay · no Vulkan/RTX claim"),
         new TemplateCard("Desktop App / UI", ProjectHub.ProjectProfile.APP_UI,
             "RBIScript UI tooling and data registry editor without heavy 3D overhead.",
             "0 MB VRAM · No 3D context initialized"),
@@ -55,7 +58,7 @@ final class WelcomeHubDialog {
         header.add(title, BorderLayout.NORTH);
         header.add(subtitle, BorderLayout.SOUTH);
 
-        JPanel grid = new JPanel(new GridLayout(2, 3, 12, 12));
+        JPanel grid = new JPanel(new GridLayout(0, 3, 12, 12));
         grid.setBorder(BorderFactory.createEmptyBorder(8, 18, 8, 18));
         for (TemplateCard card : CARDS) {
             JPanel cardPanel = new JPanel(new BorderLayout(6, 6));

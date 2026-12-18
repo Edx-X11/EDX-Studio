@@ -22,6 +22,15 @@ public final class VoxelChunkEngine {
     public static final int BLOCK_GRASS = 4;
     public static final int BLOCK_WATER = 5;
     public static final int BLOCK_ROSE_CRYSTAL = 6;
+    public static final int BLOCK_TIMBER_LOG = 7;
+    public static final int BLOCK_COBBLE = 8;
+    public static final int BLOCK_GLASS_LANTERN = 9;
+    public static final int BLOCK_TORCH = 10;
+
+    /** Marshintine-friendly aliases used by the first-person sandbox controller. */
+    public static final int BLOCK_SLATE_STONE = BLOCK_STONE;
+    public static final int BLOCK_ROSE_GRASS = BLOCK_GRASS;
+    public static final int BLOCK_LOCH_WATER = BLOCK_WATER;
 
     public enum Season {
         SPRING(new float[]{0.48f, 0.84f, 0.52f}),
@@ -58,6 +67,43 @@ public final class VoxelChunkEngine {
 
         public static int index(int x, int y, int z) {
             return (y * CHUNK_DEPTH + z) * CHUNK_WIDTH + x;
+        }
+    }
+
+    /**
+     * Mutable chunk handle used by live gameplay systems. Edits flip a dirty flag so callers
+     * can rebuild the greedy mesh immediately without re-generating terrain.
+     */
+    public static final class VoxelChunk {
+        private final ChunkData data;
+        private boolean dirty;
+
+        public VoxelChunk(ChunkData data) {
+            this.data = Objects.requireNonNull(data, "data");
+        }
+
+        public int chunkX() { return data.chunkX(); }
+        public int chunkZ() { return data.chunkZ(); }
+        public ChunkData data() { return data; }
+        public boolean isDirty() { return dirty; }
+        public void markClean() { dirty = false; }
+
+        public int getBlock(int x, int y, int z) {
+            return data.blockAt(x, y, z);
+        }
+
+        public void setBlock(int x, int y, int z, int blockId) {
+            if (x < 0 || x >= CHUNK_WIDTH || y < 0 || y >= CHUNK_HEIGHT || z < 0 || z >= CHUNK_DEPTH) return;
+            int index = ChunkData.index(x, y, z);
+            if (data.blocks[index] == blockId) return;
+            data.blocks[index] = blockId;
+            dirty = true;
+        }
+
+        public ChunkMesh greedyMesh(Season season) {
+            ChunkMesh mesh = new VoxelChunkEngine().greedyMesh(data, season);
+            dirty = false;
+            return mesh;
         }
     }
 
@@ -226,6 +272,10 @@ public final class VoxelChunkEngine {
             case BLOCK_GRASS -> season.tintRgb();
             case BLOCK_WATER -> new float[]{0.25f, 0.55f, 0.88f};
             case BLOCK_ROSE_CRYSTAL -> new float[]{0.96f, 0.45f, 0.71f};
+            case BLOCK_TIMBER_LOG -> new float[]{0.57f, 0.36f, 0.20f};
+            case BLOCK_COBBLE -> new float[]{0.42f, 0.43f, 0.47f};
+            case BLOCK_GLASS_LANTERN -> new float[]{0.91f, 0.47f, 0.98f};
+            case BLOCK_TORCH -> new float[]{0.98f, 0.75f, 0.14f};
             default -> new float[]{1f, 1f, 1f};
         };
     }
