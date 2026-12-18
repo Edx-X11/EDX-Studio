@@ -21,13 +21,13 @@ jobs:
       - run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="0.3.0-ci.${GITHUB_RUN_NUMBER}"; fi
           ./gradlew installDist --no-daemon -PreleaseVersion="$VERSION"
-      - run: sudo apt-get update && sudo apt-get install -y fakeroot dpkg-deb
+      - run: sudo apt-get update && sudo apt-get install -y fakeroot dpkg
       - run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="0.3.0-ci.${GITHUB_RUN_NUMBER}"; fi
-          packaging/linux/build-linux.sh "$VERSION"
+          bash packaging/linux/build-linux.sh "$VERSION"
       - run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="0.3.0-ci.${GITHUB_RUN_NUMBER}"; fi
-          packaging/linux/build-appimage.sh "$VERSION"
+          bash packaging/linux/build-appimage.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-artifacts
@@ -64,7 +64,7 @@ jobs:
       - run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="0.3.0-ci.${GITHUB_RUN_NUMBER}"; fi
           ./gradlew installDist --no-daemon -PreleaseVersion="$VERSION"
-          packaging/macos/package-macos.sh "$VERSION"
+          bash packaging/macos/package-macos.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-artifacts
