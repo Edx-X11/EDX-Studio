@@ -4,7 +4,7 @@ VERSION="${1:-0.1.0}"
 ARCH=$(uname -m)
 APPDIR="build/dist/appimage/EDX-Studio.AppDir"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" dist
-./gradlew installDist --no-daemon
+./gradlew installDist --no-daemon -PreleaseVersion="$VERSION"
 cp -r app/build/install/edx-studio/lib/* "$APPDIR/usr/lib/"
 cat > "$APPDIR/usr/bin/edx-studio" <<'EOF'
 #!/bin/sh

@@ -23,4 +23,25 @@ class TextureStudioTest {
         assertEquals(64, studio.flatten().length);
         assertEquals(64, studio.generateNormalMap(2.0f).length);
     }
+
+    @Test
+    void rgbaLayersAndNormalMapRemainExportable() throws Exception {
+        var studio = new TextureStudio(4, 4);
+        assertEquals(0, studio.flatten()[0] >>> 24);
+        studio.addLayer("Paint", TextureStudio.BlendMode.NORMAL, 1.0f);
+        studio.paintBrush(1, 1, 1, 0, 0xFFFF0000, 1.0f);
+        assertEquals(0xFFFF0000, studio.flatten()[5]);
+        int[] normals = studio.generateNormalMap(2f);
+        assertEquals(16, normals.length);
+        assertEquals(255, normals[5] >>> 24);
+        assertTrue(java.util.Arrays.stream(normals).distinct().count() > 1, "Sobel map should encode the painted height edge");
+        var path = java.nio.file.Files.createTempFile("edx-texture", ".png");
+        try {
+            studio.exportPng(path);
+            var exported = javax.imageio.ImageIO.read(path.toFile());
+            assertNotNull(exported);
+            assertEquals(4, exported.getWidth());
+            assertEquals(4, exported.getHeight());
+        } finally { java.nio.file.Files.deleteIfExists(path); }
+    }
 }

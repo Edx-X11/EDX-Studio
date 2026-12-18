@@ -71,7 +71,7 @@ class DataRegistryTest {
         java.nio.file.Files.writeString(outside, "safe");
         try {
             java.nio.file.Files.createSymbolicLink(output.resolve("pack.mcmeta"), outside);
-        } catch (UnsupportedOperationException exception) {
+        } catch (UnsupportedOperationException | java.io.IOException | SecurityException exception) {
             return;
         }
 

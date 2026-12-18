@@ -1,22 +1,30 @@
 # Maintainer: Maddie/Matta (E_DX)
 pkgname=edx-studio
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="EDX-Studio — Java 21 RBIScript and 3D game studio"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Edx-X11/EDX-Studio"
 license=('MIT')
-depends=('java-runtime>=21' 'glfw' 'vulkan-icd-loader')
+depends=('java-runtime>=21' 'vulkan-icd-loader')
 optdepends=('qemu-system-x86: RBI OS kernel runner')
+source=("EDX-Studio-${pkgver}.tar.gz::https://github.com/Edx-X11/EDX-Studio/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cd "$srcdir/EDX-Studio-${pkgver}"
+    ./gradlew installDist --no-daemon -PreleaseVersion="$pkgver"
+}
 
 package() {
+    cd "$srcdir/EDX-Studio-${pkgver}"
     install -dm755 "$pkgdir/usr/lib/edx-studio"
-    cp -r "$srcdir/../app/build/install/edx-studio/lib/"* "$pkgdir/usr/lib/edx-studio/"
+    cp -r app/build/install/edx-studio/lib/* "$pkgdir/usr/lib/edx-studio/"
     install -dm755 "$pkgdir/usr/bin"
     cat > "$pkgdir/usr/bin/edx-studio" <<'EOF'
 #!/bin/sh
 exec java -Xmx4G -cp "/usr/lib/edx-studio/*" xyz.etworks.studio.app.StudioApp "$@"
 EOF
     chmod 755 "$pkgdir/usr/bin/edx-studio"
-    install -Dm644 "$srcdir/../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
