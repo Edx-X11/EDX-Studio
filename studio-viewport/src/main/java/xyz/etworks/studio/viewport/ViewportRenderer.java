@@ -109,7 +109,7 @@ public final class ViewportRenderer extends AWTGLCanvas {
         data.majorVersion = 3;
         data.minorVersion = 3;
         data.profile = GLData.Profile.CORE;
-        data.versionPolicy = GLData.VersionPolicy.AT_LEAST;
+        // Drivers return their newest compatible core context for a 3.3 core request.
         data.doubleBuffer = true;
         data.depthSize = 24;
         data.samples = 4;
