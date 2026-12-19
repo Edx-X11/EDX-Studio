@@ -124,16 +124,22 @@ abstract class JlinkRuntime : DefaultTask() {
         val exe = if (System.getProperty("os.name").lowercase().contains("win")) ".exe" else ""
         val jdeps = File(javaHome, "bin/jdeps$exe")
         val jlink = File(javaHome, "bin/jlink$exe")
-        val classPathText = classpath.files.joinToString(File.pathSeparator) { it.absolutePath }
-        val jars = (classpath.files + mainJar.get().asFile).filter { it.name.endsWith(".jar") }.map { it.absolutePath }.distinct()
+        // Analyse every class jar once (natives jars hold only libraries). Passing a jar both as a
+        // target and on --class-path makes jdeps report split packages.
+        val jars = (classpath.files + mainJar.get().asFile)
+            .filter { it.name.endsWith(".jar") && !it.name.contains("-natives-") }
+            .map { it.absolutePath }.distinct()
         val output = ByteArrayOutputStream()
         val result = execOps.exec {
-            commandLine(listOf(jdeps.absolutePath, "--print-module-deps", "--ignore-missing-deps", "--multi-release", "21",
-                "--class-path", classPathText) + jars)
+            commandLine(listOf(jdeps.absolutePath, "--print-module-deps", "--ignore-missing-deps", "--multi-release", "21") + jars)
             standardOutput = output
             isIgnoreExitValue = true
         }
-        val detected = if (result.exitValue == 0) output.toString().trim() else {
+        // jdeps may print warnings before the answer; the module list is the last line.
+        val moduleName = Regex("^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$")
+        val lastLine = output.toString().lines().map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: ""
+        val parsed = lastLine.split(',').map { it.trim() }
+        val detected = if (result.exitValue == 0 && parsed.isNotEmpty() && parsed.all { moduleName.matches(it) }) lastLine else {
             logger.warn("jdeps could not analyse the classpath (exit ${result.exitValue}); using the safe default module set")
             "java.base,java.desktop,java.logging"
         }

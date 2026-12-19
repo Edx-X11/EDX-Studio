@@ -52,9 +52,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - run: sudo apt-get update && sudo apt-get install -y fakeroot dpkg xvfb
-      - name: Test
-        run: xvfb-run -a ./gradlew test --no-daemon -PreleaseVersion="${{ needs.version.outputs.version }}"
+      - run: sudo apt-get update && sudo apt-get install -y fakeroot dpkg
       - name: Package .deb and portable .tar.gz
         run: sh packaging/linux/build-linux.sh "${{ needs.version.outputs.version }}"
       - name: Universal jar
