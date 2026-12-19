@@ -19,14 +19,22 @@ public final class CrateProjectManager {
 
     public void packCrate(Path sourceDir, Path crateFile) throws IOException {
         if (!Files.isDirectory(sourceDir)) throw new IllegalArgumentException("Source project directory does not exist");
-        if (crateFile.getParent() != null) Files.createDirectories(crateFile.getParent());
+        Path target = crateFile.toAbsolutePath().normalize();
+        if (target.getParent() != null) Files.createDirectories(target.getParent());
         Map<String, String> hashes = new TreeMap<>();
         List<Path> files;
+        // The crate may be saved inside the project folder; never pack it (or a half-written
+        // temporary copy of it) into itself.
+        Path temp = target.resolveSibling(target.getFileName() + ".part");
         try (var stream = Files.walk(sourceDir)) {
             files = stream.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                .filter(path -> {
+                    Path absolute = path.toAbsolutePath().normalize();
+                    return !absolute.equals(target) && !absolute.equals(temp);
+                })
                 .sorted().toList();
         }
-        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(crateFile,
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(temp,
                 StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING))) {
             for (Path file : files) {
                 String name = sourceDir.relativize(file).toString().replace('\\', '/');
@@ -43,6 +51,15 @@ public final class CrateProjectManager {
             zip.putNextEntry(new ZipEntry(MANIFEST_ENTRY));
             zip.write(manifest.toString().getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
+        } catch (IOException | RuntimeException failure) {
+            Files.deleteIfExists(temp);
+            throw failure;
+        }
+        // Replace the previous crate only once the new one is complete.
+        try {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException unsupported) {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
