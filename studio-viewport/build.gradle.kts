@@ -7,7 +7,8 @@ dependencies {
     implementation("org.lwjgl:lwjgl")
     implementation("org.lwjgl:lwjgl-vulkan")
     implementation("org.lwjgl:lwjgl-opengl")
-    implementation("org.lwjglx:lwjgl3-awt:0.2.5")
+    // 0.2.3 is built against LWJGL 3.3.5; 0.2.4+ need LWJGL 3.4 (Callback$Descriptor) and break with 3.3.6.
+    implementation("org.lwjglx:lwjgl3-awt:0.2.3")
 
     // Natives for the machine that builds (installDist, jpackage). The universal all.jar in
     // :app bundles every platform. Override with -PlwjglNatives=natives-xyz for cross builds.

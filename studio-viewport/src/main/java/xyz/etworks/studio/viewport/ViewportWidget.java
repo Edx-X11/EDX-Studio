@@ -115,7 +115,7 @@ public final class ViewportWidget extends JPanel {
             frameTimer = new Timer(16, e -> renderFrame());
             frameTimer.start();
             this.log.accept("OpenGL 3.3 core viewport requested; Vulkan capabilities are reported separately.");
-        } catch (Exception | LinkageError failure) {
+        } catch (Exception | LinkageError | InternalError failure) {
             installSoftwareFallback("OpenGL unavailable: " + safeMessage(failure));
         }
     }
@@ -219,7 +219,7 @@ public final class ViewportWidget extends JPanel {
         if (renderer == null || !renderer.isDisplayable()) return;
         try {
             renderer.render();
-        } catch (RuntimeException | LinkageError failure) {
+        } catch (RuntimeException | LinkageError | InternalError failure) {
             if (frameTimer != null) frameTimer.stop();
             installSoftwareFallback("OpenGL context failed: " + safeMessage(failure));
         }

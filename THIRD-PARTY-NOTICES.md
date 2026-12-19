@@ -7,7 +7,7 @@ LGPL code or assets are included.
 | Component | Version | Licence | Source |
 | --- | --- | --- | --- |
 | LWJGL core, OpenGL and Vulkan bindings (Java classes and native libraries) | 3.3.6 | BSD-3-Clause | https://www.lwjgl.org · https://github.com/LWJGL/lwjgl3 |
-| lwjgl3-awt (AWT OpenGL canvas) | 0.2.5 | MIT | https://github.com/LWJGLX/lwjgl3-awt |
+| lwjgl3-awt (AWT OpenGL canvas) | 0.2.3 | MIT | https://github.com/LWJGLX/lwjgl3-awt |
 | OpenJDK runtime (installers and portable archives only) | 21 | GPL-2.0 with the Classpath Exception | https://openjdk.org |
 
 The bundled Java runtime is redistributed unmodified apart from `jlink` module selection;
