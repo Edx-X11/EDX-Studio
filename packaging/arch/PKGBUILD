@@ -1,35 +1,62 @@
-# Maintainer: Maddie/Matta (E_DX)
+# Maintainer: Maddie/Matta (E_DX) <matt@etworks.xyz>
+# Builds EDX-Studio from the tagged source. Release CI rewrites pkgver/_tag for each release.
 pkgname=edx-studio
 pkgver=0.6.0
+_tag=v0.6.0
 pkgrel=1
-pkgdesc="EDX-Studio — Java 21 RBIScript and 3D game studio"
+pkgdesc="Java 21 workstation for RBIScript, voxel worlds and RBI projects"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Edx-X11/EDX-Studio"
 license=('MIT')
-depends=('java-runtime>=21' 'vulkan-icd-loader')
-optdepends=('qemu-system-x86: RBI OS kernel runner')
-source=("EDX-Studio-${pkgver}.tar.gz::https://github.com/Edx-X11/EDX-Studio/archive/refs/tags/v${pkgver}.tar.gz")
+depends=('java-runtime>=21' 'hicolor-icon-theme')
+makedepends=('java-environment>=21')
+optdepends=('vulkan-icd-loader: Vulkan device report in the World workspace'
+            'qemu-system-x86: boot RBI OS images from the Kernel & OS workspace')
+source=("EDX-Studio-${_tag}.tar.gz::https://github.com/Edx-X11/EDX-Studio/archive/refs/tags/${_tag}.tar.gz")
 sha256sums=('SKIP')
 
+_srcroot() {
+    # GitHub names the folder after the tag without its leading "v".
+    printf '%s\n' "$srcdir/EDX-Studio-${_tag#v}"
+}
+
+_jdk() {
+    for jdk in /usr/lib/jvm/java-2[1-9]-openjdk /usr/lib/jvm/java-[3-9][0-9]-openjdk /usr/lib/jvm/default; do
+        [ -x "$jdk/bin/javac" ] && { printf '%s\n' "$jdk"; return; }
+    done
+}
+
 build() {
-    cd "$srcdir/EDX-Studio-${pkgver}"
-    ./gradlew installDist :app:generateStudioIcons --no-daemon -PreleaseVersion="$pkgver"
+    cd "$(_srcroot)"
+    export JAVA_HOME="${JAVA_HOME:-$(_jdk)}"
+    export GRADLE_USER_HOME="$srcdir/.gradle"
+    sh ./gradlew --no-daemon installDist :app:generateStudioIcons -PreleaseVersion="${_tag#v}"
 }
 
 package() {
-    cd "$srcdir/EDX-Studio-${pkgver}"
+    cd "$(_srcroot)"
     install -dm755 "$pkgdir/usr/lib/edx-studio"
-    cp -r app/build/install/edx-studio/lib/* "$pkgdir/usr/lib/edx-studio/"
+    install -m644 app/build/install/edx-studio/lib/*.jar "$pkgdir/usr/lib/edx-studio/"
     install -dm755 "$pkgdir/usr/bin"
-    cat > "$pkgdir/usr/bin/edx-studio" <<'EOF'
+    cat > "$pkgdir/usr/bin/edx-studio" <<'LAUNCHER'
 #!/bin/sh
-exec java -Xmx4G -cp "/usr/lib/edx-studio/*" xyz.etworks.studio.app.StudioApp "$@"
-EOF
+# Prefer JAVA_HOME, then an installed OpenJDK 21+, then whatever 'java' is on PATH.
+if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then JAVA="$JAVA_HOME/bin/java"
+else
+    JAVA=java
+    for jdk in /usr/lib/jvm/java-2[1-9]-openjdk /usr/lib/jvm/java-[3-9][0-9]-openjdk; do
+        [ -x "$jdk/bin/java" ] && JAVA="$jdk/bin/java"
+    done
+fi
+exec "$JAVA" -Xmx4G ${EDX_STUDIO_JAVA_OPTS:-} -cp "/usr/lib/edx-studio/*" xyz.etworks.studio.app.StudioApp "$@"
+LAUNCHER
     chmod 755 "$pkgdir/usr/bin/edx-studio"
     for size in 16 24 32 48 64 128 256 512; do
-        install -Dm644 "app/build/generated/icons/edx-studio-${size}.png" "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/edx-studio.png"
+        install -Dm644 "app/build/generated/icons/edx-studio-${size}.png" \
+            "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/edx-studio.png"
     done
     install -Dm644 packaging/linux/edx-studio.desktop "$pkgdir/usr/share/applications/edx-studio.desktop"
     install -Dm644 packaging/linux/edx-studio-mime.xml "$pkgdir/usr/share/mime/packages/edx-studio.xml"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 THIRD-PARTY-NOTICES.md "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY-NOTICES.md"
 }

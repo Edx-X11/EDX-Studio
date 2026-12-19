@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
-VERSION="${1:-0.6.0}"
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+cd "$ROOT"
+VERSION="${1:-$(sed -n 's/^releaseVersion=//p' gradle.properties)}"
 ARCH=$(uname -m)
 APPDIR="build/dist/appimage/EDX-Studio.AppDir"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/icons/hicolor/512x512/apps" dist
@@ -12,7 +14,8 @@ cp packaging/linux/edx-studio.desktop "$APPDIR/edx-studio.desktop"
 cat > "$APPDIR/usr/bin/edx-studio" <<'EOF'
 #!/bin/sh
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-exec java -Xmx4G -cp "$SCRIPT_DIR/../lib/*" xyz.etworks.studio.app.StudioApp "$@"
+if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then JAVA="$JAVA_HOME/bin/java"; else JAVA=java; fi
+exec "$JAVA" -Xmx4G -cp "$SCRIPT_DIR/../lib/*" xyz.etworks.studio.app.StudioApp "$@"
 EOF
 chmod 755 "$APPDIR/usr/bin/edx-studio"
 ln -sf usr/bin/edx-studio "$APPDIR/AppRun"

@@ -2,11 +2,17 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
+    name: Test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -19,15 +25,36 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Test (Windows)
+
+      # Linux runs the Swing tests on a virtual display (Xvfb); the others are headless-safe.
+      - name: Test and assemble (Linux, Xvfb)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" ./gradlew clean test assemble :app:allJar --no-daemon --stacktrace
+      - name: Test and assemble (macOS)
+        if: runner.os == 'macOS'
+        run: ./gradlew clean test assemble :app:allJar --no-daemon --stacktrace
+      - name: Test and assemble (Windows)
         if: runner.os == 'Windows'
-        run: .\gradlew.bat test --no-daemon --stacktrace
-      - name: Assemble (Windows)
-        if: runner.os == 'Windows'
-        run: .\gradlew.bat assemble --no-daemon
-      - name: Test (Linux/macOS)
-        if: runner.os != 'Windows'
-        run: ./gradlew test --no-daemon --stacktrace
-      - name: Assemble (Linux/macOS)
-        if: runner.os != 'Windows'
-        run: ./gradlew assemble --no-daemon
+        run: .\gradlew.bat clean test assemble :app:allJar --no-daemon --stacktrace
+
+      - name: Smoke-test the universal jar
+        shell: bash
+        run: |
+          JAR=$(ls app/build/dist/EDX-Studio-*-all.jar)
+          java -jar "$JAR" --version
+          java -Djava.awt.headless=true -jar "$JAR" --doctor
+
+      - name: Check shell scripts are POSIX sh
+        if: runner.os == 'Linux'
+        run: |
+          for f in packaging/bsd/build-bsd.sh packaging/linux/build-linux.sh packaging/linux/build-appimage.sh packaging/macos/package-macos.sh gradlew; do
+            dash -n "$f"
+          done
+          bash -n packaging/arch/PKGBUILD
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ matrix.os }}
+          path: '**/build/reports/tests/'

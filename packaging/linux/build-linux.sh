@@ -1,19 +1,59 @@
 #!/bin/sh
+# Builds the Linux release assets into dist/:
+#   edx-studio_<version>_amd64.deb      (installs to /opt/edx-studio with a bundled Java runtime)
+#   EDX-Studio-<version>-linux-x64.tar.gz (portable: unpack anywhere, run edx-studio/bin/edx-studio)
+# Usage: packaging/linux/build-linux.sh [VERSION]
 set -eu
-VERSION="${1:-0.6.0}"
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+cd "$ROOT"
+VERSION="${1:-$(sed -n 's/^releaseVersion=//p' gradle.properties)}"
+case "$(uname -m)" in
+  x86_64|amd64) ARCH=x64; DEB_ARCH=amd64 ;;
+  aarch64|arm64) ARCH=arm64; DEB_ARCH=arm64 ;;
+  *) ARCH=$(uname -m); DEB_ARCH=$ARCH ;;
+esac
+LIB="app/build/install/edx-studio/lib"
+ICONS="app/build/generated/icons"
+RUNTIME="app/build/jlink-runtime"
+WORK="build/jpackage-linux"
+
 mkdir -p dist
-./gradlew installDist :app:generateStudioIcons --no-daemon -PreleaseVersion="$VERSION"
-tar -czf "dist/EDX-Studio-portable-${VERSION}.tar.gz" -C app/build/install edx-studio
-jpackage \
-  --type deb \
+rm -rf "$WORK"
+./gradlew --no-daemon installDist :app:generateStudioIcons :app:jlinkRuntime -PreleaseVersion="$VERSION"
+
+set -- \
   --name edx-studio \
   --app-version "$VERSION" \
   --vendor "RBIndustries (E_DX)" \
-  --input app/build/install/edx-studio/lib \
+  --description "Java 21 workstation for RBIScript, voxel worlds and RBI projects" \
+  --copyright "Copyright (c) Maddie/Matta (E_DX). MIT licence." \
+  --input "$LIB" \
   --main-jar "app-$VERSION.jar" \
   --main-class xyz.etworks.studio.app.StudioApp \
-  --icon app/build/generated/icons/edx-studio-512.png \
-  --java-options "-Xmx4G" \
-  --linux-menu-group "Development;IDE;Game;" \
+  --runtime-image "$RUNTIME" \
+  --icon "$ICONS/edx-studio-512.png" \
+  --java-options "-Xmx4G"
+
+# Portable app image (bundled runtime): EDX-Studio-<version>-linux-<arch>.tar.gz
+jpackage --type app-image "$@" --dest "$WORK/image"
+cp LICENSE THIRD-PARTY-NOTICES.md "$WORK/image/edx-studio/"
+tar -czf "dist/EDX-Studio-${VERSION}-linux-${ARCH}.tar.gz" -C "$WORK/image" edx-studio
+
+# Debian package with menu entry and file associations.
+jpackage --type deb "$@" \
+  --linux-package-name edx-studio \
+  --linux-deb-maintainer "matt@etworks.xyz" \
+  --linux-menu-group "Development;IDE;" \
+  --linux-app-category devel \
   --linux-shortcut \
-  --dest dist
+  --license-file LICENSE \
+  --file-associations packaging/associations/rbicrate.properties \
+  --file-associations packaging/associations/rbis.properties \
+  --file-associations packaging/associations/rbinbt.properties \
+  --file-associations packaging/associations/schem.properties \
+  --dest "$WORK/deb"
+for deb in "$WORK"/deb/*.deb; do
+  mv "$deb" "dist/edx-studio_${VERSION}_${DEB_ARCH}.deb"
+done
+ls -l dist
