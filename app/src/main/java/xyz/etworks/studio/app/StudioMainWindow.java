@@ -1,6 +1,15 @@
 package xyz.etworks.studio.app;
 
 import xyz.etworks.studio.core.CliAgentBridge;
+import xyz.etworks.studio.core.CommandRegistry;
+import xyz.etworks.studio.core.EnvironmentDoctor;
+import xyz.etworks.studio.core.ExecutableLocator;
+import xyz.etworks.studio.core.FriendlyError;
+import xyz.etworks.studio.core.OsPlatform;
+import xyz.etworks.studio.core.RecentProjects;
+import xyz.etworks.studio.core.StudioPaths;
+import xyz.etworks.studio.core.StudioSettings;
+import xyz.etworks.studio.core.StudioVersion;
 import xyz.etworks.studio.core.ProjectFileWatcher;
 import xyz.etworks.studio.core.ProjectHub;
 import xyz.etworks.studio.core.StudioTheme;
@@ -30,7 +39,7 @@ import java.util.List;
 import javax.swing.Timer;
 
 /** Three-pane Swing workstation. GPU surfaces are only constructed for a GPU-enabled profile. */
-final class StudioMainWindow {
+final class StudioMainWindow implements WelcomeHubDialog.Host {
     private record FileRef(Path path) {
         @Override public String toString() { return path.getFileName().toString(); }
     }
@@ -54,6 +63,15 @@ final class StudioMainWindow {
     private final JTable inspectorTable = new JTable(inspectorModel);
     private TypedInspectorPanel inspectorPanel;
     private final JLabel status = new JLabel("Ready");
+    private final JLabel statusRight = new JLabel();
+    private final StudioPaths paths = StudioPaths.current();
+    private final StudioSettings settings = new StudioSettings(paths.settingsFile());
+    private final RecentProjects recentProjects = new RecentProjects(paths.recentProjectsFile());
+    private final CommandRegistry commands = new CommandRegistry();
+    private ErrorBanner errorBanner;
+    private JSplitPane centerAndInspector;
+    private JSplitPane leftAndCenter;
+    private JSplitPane vertical;
     private final JProgressBar bakeProgress = new JProgressBar(0, 100);
     private final JTextArea terminal = new JTextArea();
     private final JTextArea diagnostics = new JTextArea();
@@ -95,8 +113,10 @@ final class StudioMainWindow {
     }
 
     StudioMainWindow(Path projectPath, ProjectHub.ProjectProfile initialProfile, Path assetToOpen) {
+        theme = "dawn".equals(settings.get("theme", "dark")) ? StudioTheme.ROSE_DAWN : StudioTheme.ROSE_DARK;
+        if (theme == StudioTheme.ROSE_DAWN) workspaceState.toggleTheme();
         StudioLookAndFeel.apply(theme);
-        frame = new JFrame("EDX-Studio v0.5.1");
+        frame = new JFrame(StudioVersion.label());
         List<java.awt.image.BufferedImage> icons = new StudioIconGenerator().images();
         frame.setIconImages(icons);
         try {
@@ -105,30 +125,259 @@ final class StudioMainWindow {
         this.projectPath = projectPath.toAbsolutePath().normalize();
         workspaceState.selectProfile(initialProfile);
         profileBox.setSelectedItem(initialProfile);
+        FriendlyError loadError = null;
         try {
             runtime = new FirstGameRuntime(this.projectPath);
-        } catch (IOException ex) {
+        } catch (IOException | RuntimeException ex) {
             log("Project load error: " + ex.getMessage());
+            loadError = FriendlyError.from("load the project in " + this.projectPath.getFileName(), ex);
         }
         buildWindow();
         startProjectWatcher();
         rebuildWorkspaceTabs();
         refreshExplorer();
         showInspector(new NodeRef("entity", "Workspace"));
-        if (assetToOpen != null) openAsset(assetToOpen);
+        registerCommands();
+        updateTitle();
+        recentProjects.remember(this.projectPath);
+        if (loadError != null) showError(loadError);
+        if (assetToOpen != null) openPath(assetToOpen);
     }
 
-    void show() { frame.setVisible(true); }
+    void show() {
+        restoreWindowBounds();
+        frame.setVisible(true);
+        SwingUtilities.invokeLater(this::restoreDividers);
+    }
+
+    /** Restores the panel sizes from last time, or sensible proportions on first run. */
+    private void restoreDividers() {
+        int width = leftAndCenter.getWidth();
+        int left = settings.getInt("layout.explorerWidth", 250);
+        int inspector = settings.getInt("layout.inspectorWidth", 390);
+        int console = settings.getInt("layout.consoleHeight", 180);
+        leftAndCenter.setDividerLocation(Math.max(180, Math.min(left, width / 3)));
+        int rest = centerAndInspector.getWidth();
+        centerAndInspector.setDividerLocation(Math.max(420, rest - Math.max(260, Math.min(inspector, rest / 2))));
+        int height = vertical.getHeight();
+        vertical.setDividerLocation(Math.max(200, height - Math.max(90, Math.min(console, height / 2))));
+    }
 
     void openWelcomeHub() {
-        WelcomeHubDialog.show(frame, projectPath, theme, (chosenProfile, chosenPath) -> {
-            if (chosenPath != null && !chosenPath.equals(projectPath)) {
-                loadProjectFolder(chosenPath);
+        WelcomeHubDialog.show(frame, this);
+    }
+
+    // ---- WelcomeHubDialog.Host -------------------------------------------------------------
+
+    @Override public StudioTheme theme() { return theme; }
+    @Override public Path currentProject() { return projectPath; }
+    @Override public List<Path> recentProjects() { return recentProjects.list(); }
+
+    @Override public void choose(ProjectHub.ProjectProfile chosenProfile, Path chosenPath) {
+        if (chosenPath != null && !chosenPath.toAbsolutePath().normalize().equals(projectPath)) {
+            loadProjectFolder(chosenPath);
+        }
+        if (chosenProfile != null && chosenProfile != profileBox.getSelectedItem()) {
+            profileBox.setSelectedItem(chosenProfile);
+        }
+    }
+
+    @Override public void openWithChooser() { openFileOrProject(); }
+
+    @Override public void createFromTemplate() {
+        Path suggested = DefaultProjectLocator.nextFreeFolder(paths.projectsDir(), "my-first-game");
+        JFileChooser chooser = new JFileChooser(paths.projectsDir().toFile());
+        chooser.setDialogTitle("Create the First Game project in…");
+        chooser.setSelectedFile(suggested.toFile());
+        chooser.setFileSelectionMode(JFileChooser.FILES_AND_DIRECTORIES);
+        chooser.setApproveButtonText("Create project");
+        chooser.setApproveButtonToolTipText("Copy the starter game into this new folder and open it");
+        if (chooser.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+        Path target = chooser.getSelectedFile().toPath();
+        try {
+            DefaultProjectLocator.copyTemplateInto(target, true);
+            loadProjectFolder(target);
+            profileBox.setSelectedItem(ProjectHub.ProjectProfile.GAME_3D);
+            status.setText("Created " + target.getFileName() + " from the First Game template · press F5 to play");
+            log("Created project from template: " + target);
+        } catch (IOException | RuntimeException failure) {
+            showError(FriendlyError.from("create the project in " + target, failure));
+        }
+    }
+
+    @Override public EnvironmentDoctor.Inputs doctorInputs() {
+        EnvironmentDoctor.Inputs base = EnvironmentDoctor.currentInputs(renderModeDescription(), projectPath);
+        String rbis = settings.get("rbis.path", "");
+        if (rbis.isBlank()) return base;
+        Map<String, String> env = new HashMap<>(System.getenv());
+        env.put("EDX_RBISCRIPT", rbis);
+        return new EnvironmentDoctor.Inputs(base.javaFeatureVersion(), base.javaVendor(), base.platform(), base.headless(),
+            base.renderMode(), base.projectDir(), base.settingsDir(), base.maxHeapBytes(),
+            new ExecutableLocator(OsPlatform.current(), env, System.getProperty("user.home", ".")), base.writable());
+    }
+
+    @Override public void applyFix(String fixId) {
+        switch (fixId == null ? "" : fixId) {
+            case FriendlyError.FIX_CPU_PREVIEW -> {
+                ViewportWidget.setPreferCpuPreview(true);
+                if (viewport != null) viewport.switchToCpuPreview("Switched to CPU preview");
+                status.setText("3D scene now uses the CPU preview. It stays on until you restart EDX-Studio.");
+                updateStatusRight();
             }
-            if (chosenProfile != null && chosenProfile != profileBox.getSelectedItem()) {
-                profileBox.setSelectedItem(chosenProfile);
+            case FriendlyError.FIX_LOCATE_RBIS -> locateRbiScript();
+            case FriendlyError.FIX_CHOOSE_FOLDER -> openFileOrProject();
+            case EnvironmentDoctor.FIX_OPEN_SETTINGS -> {
+                StudioPaths.ensureWritable(paths.configDir());
+                if (!DesktopActions.open(paths.configDir())) status.setText("Settings folder: " + paths.configDir());
             }
-        });
+            case "doctor" -> openDoctor();
+            case FriendlyError.FIX_REPAIR_RBINBT -> {
+                selectCodeWorkspace();
+                consoleTabs.setSelectedIndex(1);
+                status.setText("The Diagnostics tab and the NBT tool show the line and column of the problem.");
+            }
+            default -> { }
+        }
+    }
+
+    @Override public void showQuickTour() { QuickTourDialog.show(frame, theme); }
+    @Override public boolean showAtStartup() { return settings.getBoolean("hub.showOnStartup", false); }
+    @Override public void setShowAtStartup(boolean value) {
+        settings.put("hub.showOnStartup", value);
+        settings.save();
+    }
+
+    boolean hubWantedAtStartup() { return showAtStartup(); }
+
+    /** Opens anything the user points at: a project folder, a .rbicrate, a script or an NBT/schematic file. */
+    @Override public void openPath(Path target) {
+        if (target == null) return;
+        Path path = target.toAbsolutePath().normalize();
+        if (Files.isDirectory(path)) {
+            loadProjectFolder(path);
+            return;
+        }
+        if (!Files.isRegularFile(path)) {
+            showError(FriendlyError.from("open " + path.getFileName(), new java.nio.file.NoSuchFileException(path.toString())));
+            return;
+        }
+        if (extension(path).equals("rbicrate")) {
+            openCrate(path);
+            return;
+        }
+        if (isTextEditorFile(path)) openScript(path);
+        else openAsset(path);
+    }
+
+    private void openCrate(Path crate) {
+        String name = crate.getFileName().toString().replaceFirst("(?i)\\.rbicrate$", "");
+        Path destination = DefaultProjectLocator.nextFreeFolder(paths.projectsDir(), name.isBlank() ? "crate" : name);
+        try {
+            var result = new CrateProjectManager().unpackCrate(crate, destination);
+            if (!result.valid()) throw new java.util.zip.ZipException("invalid crate: " + String.join(", ", result.failures()));
+            loadProjectFolder(destination);
+            status.setText("Unpacked " + crate.getFileName() + " into " + destination);
+        } catch (IOException | RuntimeException failure) {
+            showError(FriendlyError.from("open " + crate.getFileName(), failure));
+        }
+    }
+
+    private void locateRbiScript() {
+        Object[] options = {"Locate rbis…", "Get RBIScript", "Cancel"};
+        int choice = JOptionPane.showOptionDialog(frame,
+            "<html><body style='width:360px'><b>rbis</b> is the RBIScript command that runs and builds your scripts.<br><br>"
+                + "If you already installed it, point EDX-Studio at the program. Otherwise open the RBIScript page to download it.</body></html>",
+            "Install / Locate RBIScript", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+        if (choice == 1) {
+            DesktopActions.browse("https://github.com/Edx-X11/RBIScript");
+            return;
+        }
+        if (choice != 0) return;
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Locate the rbis program");
+        if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+        Path chosen = chooser.getSelectedFile().toPath().toAbsolutePath();
+        settings.put("rbis.path", chosen.toString());
+        settings.save();
+        status.setText("Using RBIScript at " + chosen);
+        log("RBIScript CLI set to " + chosen + " (saved in " + settings.file() + ")");
+    }
+
+    /** Shows a friendly banner; also logged for the RB-Term console. */
+    void showError(FriendlyError error) {
+        if (error == null) return;
+        log(error.title() + ": " + error.what());
+        if (errorBanner != null) errorBanner.showError(error);
+    }
+
+    private String renderModeDescription() {
+        if (viewport != null) return viewport.rendererDescription();
+        Object profile = profileBox.getSelectedItem();
+        if (profile instanceof ProjectHub.ProjectProfile p && p.initializes3dRenderer) {
+            return ViewportWidget.cpuPreviewRequested() ? "CPU preview (requested)" : "OpenGL 3.3 core (starts with the World workspace)";
+        }
+        return "";
+    }
+
+    private void updateTitle() {
+        String name = projectPath.getFileName() == null ? projectPath.toString() : projectPath.getFileName().toString();
+        frame.setTitle(name + " — " + StudioVersion.label());
+    }
+
+    private void updateStatusRight() {
+        Object profile = profileBox.getSelectedItem();
+        String render = renderModeDescription();
+        String renderText = render.isBlank() ? "0 MB VRAM" : render.startsWith("CPU") ? "CPU preview" : "OpenGL";
+        statusRight.setText((profile instanceof ProjectHub.ProjectProfile p ? p.id : "") + "  ·  " + renderText
+            + "  ·  " + Shortcuts.text(Shortcuts.menuShift(KeyEvent.VK_P)) + " commands  ·  F1 tour");
+    }
+
+    private void restoreWindowBounds() {
+        int w = settings.getInt("window.width", -1), h = settings.getInt("window.height", -1);
+        int x = settings.getInt("window.x", Integer.MIN_VALUE), y = settings.getInt("window.y", Integer.MIN_VALUE);
+        if (w >= 900 && h >= 600 && x != Integer.MIN_VALUE && y != Integer.MIN_VALUE) {
+            Rectangle wanted = new Rectangle(x, y, w, h);
+            for (GraphicsDevice device : GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
+                Rectangle screen = device.getDefaultConfiguration().getBounds();
+                Rectangle visible = screen.intersection(wanted);
+                if (visible.width >= 200 && visible.height >= 120) {
+                    frame.setBounds(wanted);
+                    break;
+                }
+            }
+        } else {
+            fitToScreen();
+        }
+        if (settings.getBoolean("window.maximized", false)) frame.setExtendedState(Frame.MAXIMIZED_BOTH);
+    }
+
+    /** Never open larger than the usable screen (small laptops, 150–200% scaling). */
+    private void fitToScreen() {
+        Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        int w = Math.min(frame.getWidth(), usable.width - 40);
+        int h = Math.min(frame.getHeight(), usable.height - 40);
+        frame.setSize(Math.max(900, w), Math.max(600, h));
+        frame.setLocationRelativeTo(null);
+    }
+
+    private void saveWindowState() {
+        boolean maximized = (frame.getExtendedState() & Frame.MAXIMIZED_BOTH) == Frame.MAXIMIZED_BOTH;
+        settings.put("window.maximized", maximized);
+        if (!maximized) {
+            Rectangle b = frame.getBounds();
+            settings.put("window.x", b.x);
+            settings.put("window.y", b.y);
+            settings.put("window.width", b.width);
+            settings.put("window.height", b.height);
+        }
+        settings.put("theme", theme == StudioTheme.ROSE_DAWN ? "dawn" : "dark");
+        if (leftAndCenter != null && leftAndCenter.getWidth() > 0) {
+            settings.put("layout.explorerWidth", leftAndCenter.getDividerLocation());
+            settings.put("layout.inspectorWidth", centerAndInspector.getWidth() - centerAndInspector.getDividerLocation());
+            settings.put("layout.consoleHeight", vertical.getHeight() - vertical.getDividerLocation());
+        }
+        settings.put("lastProject", projectPath);
+        settings.save();
     }
 
     private void openAsset(Path asset) {
@@ -158,34 +407,35 @@ final class StudioMainWindow {
 
         JToolBar toolbar = new JToolBar();
         toolbar.setFloatable(false);
-        toolbar.add(new JLabel("Profile "));
+        toolbar.getAccessibleContext().setAccessibleName("Main toolbar");
+        JLabel profileLabel = new JLabel("Profile ");
+        profileLabel.setLabelFor(profileBox);
+        toolbar.add(profileLabel);
+        profileBox.setToolTipText("<html>Choose which workspaces are open.<br>code_only and app_ui never start the GPU (0 MB VRAM).</html>");
+        profileBox.getAccessibleContext().setAccessibleName("Workspace profile");
+        profileBox.setRenderer(new DefaultListCellRenderer() {
+            @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                    boolean selected, boolean focus) {
+                Component c = super.getListCellRendererComponent(list, value, index, selected, focus);
+                if (value instanceof ProjectHub.ProjectProfile p) setText(profileLabel(p));
+                return c;
+            }
+        });
         toolbar.add(profileBox);
         toolbar.addSeparator();
-        JButton hub = new JButton("Templates / Hub");
-        hub.addActionListener(e -> openWelcomeHub());
-        toolbar.add(hub);
-        JButton play = new JButton("▶ Play (F5)");
-        play.addActionListener(e -> togglePlay());
-        toolbar.add(play);
-        JButton saveWorld = new JButton("Save World");
-        saveWorld.addActionListener(e -> saveVoxelWorld());
-        toolbar.add(saveWorld);
-        JButton loadWorld = new JButton("Load World");
-        loadWorld.addActionListener(e -> loadVoxelWorld());
-        toolbar.add(loadWorld);
-        JButton reload = new JButton("/reload (F6)");
-        reload.addActionListener(e -> reloadProject());
-        toolbar.add(reload);
-        JButton pack = new JButton("Pack .rbicrate");
-        pack.addActionListener(e -> packProject());
-        toolbar.add(pack);
-        JButton bake = new JButton("Bake GI Lightmaps");
-        bake.addActionListener(e -> beginBake());
-        toolbar.add(bake);
-        JButton playtest = new JButton("Test 2 Players");
-        playtest.addActionListener(e -> startLocalPlaytest());
-        toolbar.add(playtest);
-        JButton themeToggle = new JButton("Rose Dawn");
+        toolbar.add(toolButton("Welcome Hub", "Templates, recent projects and the Environment Doctor", null, this::openWelcomeHub));
+        toolbar.add(toolButton("Commands", "Search every action by name", Shortcuts.menuShift(KeyEvent.VK_P), this::openCommandPalette));
+        toolbar.addSeparator();
+        toolbar.add(toolButton("▶ Play", "Start or stop Play-In-Editor", Shortcuts.plain(KeyEvent.VK_F5), this::togglePlay));
+        toolbar.add(toolButton("Test 2 Players", "Split-screen playtest for two local players", Shortcuts.shift(KeyEvent.VK_F5), this::startLocalPlaytest));
+        toolbar.add(toolButton("Reload", "Hot-reload .rbis data and scene files from disk", Shortcuts.plain(KeyEvent.VK_F6), this::reloadProject));
+        toolbar.addSeparator();
+        toolbar.add(toolButton("Save World", "Save the voxel world's changed chunks to save/marshintine.rbicrate", null, this::saveVoxelWorld));
+        toolbar.add(toolButton("Load World", "Reload the voxel world from save/marshintine.rbicrate", null, this::loadVoxelWorld));
+        toolbar.add(toolButton("Pack .rbicrate", "Package the whole project into one shareable .rbicrate file", null, this::packProject));
+        toolbar.add(toolButton("Bake GI", "Bake global-illumination lightmaps on the CPU (3D profiles)", null, this::beginBake));
+        JButton themeToggle = toolButton(theme == StudioTheme.ROSE_DARK ? "Rose Dawn" : "E_DX Rose",
+            "Switch between the dark E_DX Rose and light Rose Dawn themes", null, null);
         themeToggle.addActionListener(e -> {
             toggleTheme();
             themeToggle.setText(theme == StudioTheme.ROSE_DARK ? "Rose Dawn" : "E_DX Rose");
@@ -194,7 +444,9 @@ final class StudioMainWindow {
         toolbar.add(Box.createHorizontalGlue());
         bakeProgress.setStringPainted(true);
         bakeProgress.setString("Bake idle");
+        bakeProgress.setToolTipText("Progress of the current GI lightmap bake");
         bakeProgress.setPreferredSize(new Dimension(160, 24));
+        bakeProgress.setMaximumSize(new Dimension(180, 28));
         toolbar.add(bakeProgress);
 
         profileBox.addActionListener(e -> {
@@ -216,9 +468,15 @@ final class StudioMainWindow {
             rebuildWorkspaceTabs();
             applyTheme(theme);
             refreshExplorer();
+            registerWorkspaceCommands();
+            updateStatusRight();
+            status.setText("Profile: " + selected.id + (selected.initializes3dRenderer
+                ? " · 3D workspaces open" : " · Code mode, GPU not started"));
         });
+        errorBanner = new ErrorBanner(theme, this::applyFix);
         JPanel top = new JPanel(new BorderLayout());
         top.add(toolbar, BorderLayout.NORTH);
+        top.add(errorBanner, BorderLayout.SOUTH);
         frame.add(top, BorderLayout.NORTH);
 
         explorer.setRootVisible(false);
@@ -231,7 +489,7 @@ final class StudioMainWindow {
         JLabel explorerLabel = new JLabel("Scene & Project Explorer");
         explorerLabel.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 6));
         JButton addObject = new JButton("+ Add Object");
-        addObject.setToolTipText("Add a scene object at the current viewport focus point");
+        addObject.setToolTipText("Add a scene object (light, crystal, NPC, trigger…) at the viewport focus point");
         addObject.addActionListener(e -> showAddObjectPicker());
         explorerHeader.add(explorerLabel, BorderLayout.CENTER);
         explorerHeader.add(addObject, BorderLayout.EAST);
@@ -250,10 +508,13 @@ final class StudioMainWindow {
             if (event.getType() == TableModelEvent.UPDATE) commitInspectorEdit(event.getFirstRow());
         });
 
-        JSplitPane centerAndInspector = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, center, inspectorPanel);
-        centerAndInspector.setResizeWeight(.76);
-        centerAndInspector.setDividerLocation(0.76);
-        JSplitPane leftAndCenter = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, centerAndInspector);
+        inspectorPanel.setMinimumSize(new Dimension(260, 200));
+        left.setMinimumSize(new Dimension(180, 200));
+        center.setMinimumSize(new Dimension(420, 200));
+        centerAndInspector = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, center, inspectorPanel);
+        centerAndInspector.setResizeWeight(1.0);
+        centerAndInspector.setOneTouchExpandable(true);
+        leftAndCenter = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, centerAndInspector);
         leftAndCenter.setResizeWeight(.17);
         leftAndCenter.setDividerLocation(250);
         leftAndCenter.setOneTouchExpandable(true);
@@ -265,91 +526,216 @@ final class StudioMainWindow {
         consoleTabs.addTab("RB-Term / QEMU Serial", new JScrollPane(terminal));
         consoleTabs.addTab("Diagnostics", new JScrollPane(diagnostics));
         consoleTabs.setPreferredSize(new Dimension(1000, 180));
-        JSplitPane vertical = new JSplitPane(JSplitPane.VERTICAL_SPLIT, leftAndCenter, consoleTabs);
+        vertical = new JSplitPane(JSplitPane.VERTICAL_SPLIT, leftAndCenter, consoleTabs);
         vertical.setResizeWeight(.80);
         vertical.setDividerLocation(690);
         vertical.setOneTouchExpandable(true);
         frame.add(vertical, BorderLayout.CENTER);
         status.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
-        frame.add(status, BorderLayout.SOUTH);
+        statusRight.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+        statusRight.setToolTipText("Active profile, renderer and the two shortcuts worth remembering");
+        JPanel statusBar = new JPanel(new BorderLayout());
+        statusBar.add(status, BorderLayout.CENTER);
+        statusBar.add(statusRight, BorderLayout.EAST);
+        frame.add(statusBar, BorderLayout.SOUTH);
 
         installShortcuts();
         frame.addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent e) { close(); }
         });
+        frame.getRootPane().registerKeyboardAction(e -> { if (errorBanner != null) errorBanner.hideBanner(); },
+            KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
         applyTheme(theme);
+        updateStatusRight();
+    }
+
+    private JButton toolButton(String label, String description, KeyStroke shortcut, Runnable action) {
+        JButton button = new JButton(label);
+        button.setToolTipText(Shortcuts.tip(description, shortcut));
+        button.getAccessibleContext().setAccessibleDescription(description);
+        if (action != null) button.addActionListener(e -> action.run());
+        return button;
     }
 
     private JMenuBar buildMenu() {
         JMenuBar bar = new JMenuBar();
         JMenu file = new JMenu("File");
-        JMenuItem create = new JMenuItem("New Script (.rbis)…");
-        create.setAccelerator(KeyStroke.getKeyStroke("control N"));
-        create.addActionListener(e -> newScript());
-        file.add(create);
-
-        JMenuItem open = new JMenuItem("Open Script / Project…");
-        open.setAccelerator(KeyStroke.getKeyStroke("control O"));
-        open.addActionListener(e -> openFileOrProject());
-        file.add(open);
-
-        JMenuItem hubItem = new JMenuItem("Welcome / Project Hub…");
-        hubItem.addActionListener(e -> openWelcomeHub());
-        file.add(hubItem);
-
-        JMenuItem save = new JMenuItem("Save");
-        save.setAccelerator(KeyStroke.getKeyStroke("control S"));
-        save.addActionListener(e -> saveScript());
-        file.add(save);
-
-        JMenuItem saveAs = new JMenuItem("Save As…");
-        saveAs.setAccelerator(KeyStroke.getKeyStroke("control shift S"));
-        saveAs.addActionListener(e -> saveScriptAs());
-        file.add(saveAs);
-
-        JMenuItem closeTab = new JMenuItem("Close Tab");
-        closeTab.setAccelerator(KeyStroke.getKeyStroke("control W"));
-        closeTab.addActionListener(e -> closeEditorTab());
-        file.add(closeTab);
-
+        file.setMnemonic(KeyEvent.VK_F);
+        file.add(menuItem("New Script (.rbis)…", Shortcuts.menu(KeyEvent.VK_N), "Create a script from a starter", this::newScript));
+        file.add(menuItem("Open Script / Project / .rbicrate…", Shortcuts.menu(KeyEvent.VK_O), "Open a file, a project folder or a crate", this::openFileOrProject));
+        file.add(menuItem("New Project from First Game Template…", null, "Copy the starter game into a new folder", this::createFromTemplate));
+        file.add(menuItem("Welcome Hub…", null, "Templates, recent projects and the Environment Doctor", this::openWelcomeHub));
+        JMenu recentMenu = new JMenu("Open Recent");
+        recentMenu.addMenuListener(new javax.swing.event.MenuListener() {
+            @Override public void menuSelected(javax.swing.event.MenuEvent e) {
+                recentMenu.removeAll();
+                List<Path> recent = recentProjects.list();
+                if (recent.isEmpty()) {
+                    JMenuItem none = new JMenuItem("No recent projects");
+                    none.setEnabled(false);
+                    recentMenu.add(none);
+                }
+                for (Path path : recent) {
+                    JMenuItem item = new JMenuItem(path.getFileName() == null ? path.toString() : path.getFileName().toString());
+                    item.setToolTipText(path.toString());
+                    item.addActionListener(ev -> loadProjectFolder(path));
+                    recentMenu.add(item);
+                }
+                StudioLookAndFeel.styleHierarchy(recentMenu.getPopupMenu(), theme);
+            }
+            @Override public void menuDeselected(javax.swing.event.MenuEvent e) { }
+            @Override public void menuCanceled(javax.swing.event.MenuEvent e) { }
+        });
+        file.add(recentMenu);
         file.addSeparator();
-        JMenuItem pack = new JMenuItem("Pack .rbicrate…");
-        pack.addActionListener(e -> packProject());
-        file.add(pack);
-
-        JMenuItem exportGame = new JMenuItem("Export Game (Standalone / VPM / Steam)…");
-        exportGame.addActionListener(e -> exportGameDialog());
-        file.add(exportGame);
-
+        file.add(menuItem("Save", Shortcuts.menu(KeyEvent.VK_S), "Save the current script", this::saveScript));
+        file.add(menuItem("Save As…", Shortcuts.menuShift(KeyEvent.VK_S), "Save the current script under a new name", this::saveScriptAs));
+        file.add(menuItem("Close Tab", Shortcuts.menu(KeyEvent.VK_W), "Close the current script tab", this::closeEditorTab));
         file.addSeparator();
-        JMenuItem exit = new JMenuItem("Exit");
-        exit.addActionListener(e -> close());
-        file.add(exit);
+        file.add(menuItem("Pack .rbicrate…", null, "Package the whole project into one shareable file", this::packProject));
+        file.add(menuItem("Export Game (Standalone / VPM / Steam)…", null, "Export a playable build", this::exportGameDialog));
+        if (!Shortcuts.isMac()) {
+            file.addSeparator();
+            file.add(menuItem("Exit", null, "Close EDX-Studio", this::close));
+        }
         bar.add(file);
 
         JMenu play = new JMenu("Play");
-        JMenuItem run = new JMenuItem("Play / Stop");
-        run.setAccelerator(KeyStroke.getKeyStroke("F5"));
-        run.addActionListener(e -> togglePlay());
-        play.add(run);
-
-        JMenuItem play2 = new JMenuItem("Test 2 Players (Split-Screen)");
-        play2.setAccelerator(KeyStroke.getKeyStroke("shift F5"));
-        play2.addActionListener(e -> startLocalPlaytest());
-        play.add(play2);
-
-        JMenuItem reload = new JMenuItem("/reload Project Data");
-        reload.setAccelerator(KeyStroke.getKeyStroke("F6"));
-        reload.addActionListener(e -> reloadProject());
-        play.add(reload);
+        play.setMnemonic(KeyEvent.VK_P);
+        play.add(menuItem("Play / Stop", Shortcuts.plain(KeyEvent.VK_F5), "Start or stop Play-In-Editor", this::togglePlay));
+        play.add(menuItem("Test 2 Players (Split-Screen)", Shortcuts.shift(KeyEvent.VK_F5), "Local split-screen playtest", this::startLocalPlaytest));
+        play.add(menuItem("Hot-Reload Project Data", Shortcuts.plain(KeyEvent.VK_F6), "Reload .rbis data and scenes from disk", this::reloadProject));
+        play.addSeparator();
+        play.add(menuItem("Bake GI Lightmaps…", null, "CPU global-illumination bake", this::beginBake));
         bar.add(play);
 
         JMenu view = new JMenu("View");
-        JMenuItem toggle = new JMenuItem("Toggle Rose Dawn / E_DX Rose");
-        toggle.addActionListener(e -> toggleTheme());
-        view.add(toggle);
+        view.setMnemonic(KeyEvent.VK_V);
+        view.add(menuItem("Command Palette…", Shortcuts.menuShift(KeyEvent.VK_P), "Search every action by name", this::openCommandPalette));
+        view.addSeparator();
+        for (int i = 0; i < workspaceOrder.length; i++) {
+            WorkspaceState.Workspace workspace = workspaceOrder[i];
+            view.add(menuItem(workspaceTitle(workspace), Shortcuts.menu(KeyEvent.VK_1 + i),
+                "Switch to the " + workspaceTitle(workspace) + " workspace", () -> selectWorkspace(workspace)));
+        }
+        view.addSeparator();
+        view.add(menuItem("Toggle Rose Dawn / E_DX Rose", null, "Light or dark theme", this::toggleTheme));
+        view.add(menuItem("Use CPU Preview for 3D", null, "Draw the 3D scene without OpenGL (VMs, remote desktops, old GPUs)",
+            () -> applyFix(FriendlyError.FIX_CPU_PREVIEW)));
         bar.add(view);
+
+        JMenu help = new JMenu("Help");
+        help.setMnemonic(KeyEvent.VK_H);
+        help.add(menuItem("Quick Tour & Shortcuts", Shortcuts.plain(KeyEvent.VK_F1), "Workspaces and keyboard cheat sheet", this::showQuickTour));
+        help.add(menuItem("Environment Doctor…", null, "Check Java, RBIScript, rendering and folders", this::openDoctor));
+        help.add(menuItem("Install / Locate RBIScript…", null, "Point EDX-Studio at the rbis command", this::locateRbiScript));
+        help.addSeparator();
+        help.add(menuItem("Open Settings Folder", null, paths.configDir().toString(), () -> applyFix(EnvironmentDoctor.FIX_OPEN_SETTINGS)));
+        help.add(menuItem("Open Crash Logs Folder", null, paths.logsDir().toString(), () -> {
+            StudioPaths.ensureWritable(paths.logsDir());
+            DesktopActions.open(paths.logsDir());
+        }));
+        help.add(menuItem("Report a Problem…", null, "Open the EDX-Studio issue tracker",
+            () -> DesktopActions.browse("https://github.com/Edx-X11/EDX-Studio/issues")));
+        help.addSeparator();
+        help.add(menuItem("About EDX-Studio", null, "Version, licence and system details", this::showAbout));
+        bar.add(help);
         return bar;
+    }
+
+    private static JMenuItem menuItem(String label, KeyStroke accelerator, String description, Runnable action) {
+        JMenuItem item = new JMenuItem(label);
+        if (accelerator != null) item.setAccelerator(accelerator);
+        if (description != null && !description.isBlank()) item.setToolTipText(description);
+        item.addActionListener(e -> action.run());
+        return item;
+    }
+
+    private void openCommandPalette() {
+        registerWorkspaceCommands();
+        CommandPaletteDialog.show(frame, commands, theme);
+    }
+
+    private void openDoctor() {
+        EnvironmentDoctorPanel.showDialog(frame, theme, this::doctorInputs, this::applyFix);
+    }
+
+    private void showAbout() {
+        OsPlatform platform = OsPlatform.current();
+        JLabel body = new JLabel("<html><body style='width:360px'><b>" + StudioVersion.label() + "</b><br>"
+            + "Clean-room MIT-licensed Java 21 studio for RBIScript and RBI projects.<br><br>"
+            + "Java " + Runtime.version() + " (" + ErrorBanner.escape(System.getProperty("java.vendor", "")) + ")<br>"
+            + ErrorBanner.escape(platform.describe()) + "<br>"
+            + "Renderer: " + ErrorBanner.escape(renderModeDescription().isBlank() ? "not started (0 MB VRAM)" : renderModeDescription()) + "<br>"
+            + "Settings: " + ErrorBanner.escape(paths.configDir().toString()) + "<br><br>"
+            + "Uses LWJGL 3.3.6 (BSD-3-Clause) and lwjgl3-awt (MIT).</body></html>");
+        body.setIcon(new ImageIcon(new StudioIconGenerator().render(64)));
+        body.setIconTextGap(14);
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.add(body);
+        StudioLookAndFeel.styleHierarchy(panel, theme);
+        Object[] options = {"GitHub page", "Close"};
+        int choice = JOptionPane.showOptionDialog(frame, panel, "About EDX-Studio", JOptionPane.DEFAULT_OPTION,
+            JOptionPane.PLAIN_MESSAGE, null, options, options[1]);
+        if (choice == 0) DesktopActions.browse("https://github.com/Edx-X11/EDX-Studio");
+    }
+
+    private void selectWorkspace(WorkspaceState.Workspace workspace) {
+        int index = indexOfWorkspace(workspace);
+        if (index >= 0) {
+            workspaces.setSelectedIndex(index);
+            return;
+        }
+        status.setText(workspaceTitle(workspace) + " is not part of the " + profileBox.getSelectedItem()
+            + " profile. Pick a profile that includes it (for example 'all').");
+    }
+
+    /** Fills the Command Palette with every action, profile and template. */
+    private void registerCommands() {
+        KeyStroke none = null;
+        cmd("file.new", "File", "New Script", Shortcuts.menu(KeyEvent.VK_N), "Create a .rbis script from a starter", this::newScript);
+        cmd("file.open", "File", "Open Script / Project / .rbicrate", Shortcuts.menu(KeyEvent.VK_O), "", this::openFileOrProject);
+        cmd("file.save", "File", "Save", Shortcuts.menu(KeyEvent.VK_S), "", this::saveScript);
+        cmd("file.saveAs", "File", "Save As", Shortcuts.menuShift(KeyEvent.VK_S), "", this::saveScriptAs);
+        cmd("file.close", "File", "Close Tab", Shortcuts.menu(KeyEvent.VK_W), "", this::closeEditorTab);
+        cmd("file.pack", "File", "Pack .rbicrate", none, "Package the project into one shareable file", this::packProject);
+        cmd("file.export", "File", "Export Game", none, "Standalone, VPM or Steam build", this::exportGameDialog);
+        cmd("template.firstGame", "Template", "New Project from First Game Template", none, "Copy the starter game into a new folder", this::createFromTemplate);
+        cmd("hub.open", "Help", "Welcome Hub", none, "Templates, recent projects, Environment Doctor", this::openWelcomeHub);
+        cmd("help.tour", "Help", "Quick Tour & Shortcuts", Shortcuts.plain(KeyEvent.VK_F1), "", this::showQuickTour);
+        cmd("help.doctor", "Help", "Environment Doctor", none, "Check Java, RBIScript, rendering and folders", this::openDoctor);
+        cmd("help.rbis", "Help", "Install / Locate RBIScript", none, "", this::locateRbiScript);
+        cmd("help.about", "Help", "About EDX-Studio", none, "", this::showAbout);
+        cmd("help.settings", "Help", "Open Settings Folder", none, paths.configDir().toString(), () -> applyFix(EnvironmentDoctor.FIX_OPEN_SETTINGS));
+        cmd("play.toggle", "Play", "Play / Stop", Shortcuts.plain(KeyEvent.VK_F5), "", this::togglePlay);
+        cmd("play.split", "Play", "Test 2 Players (Split-Screen)", Shortcuts.shift(KeyEvent.VK_F5), "", this::startLocalPlaytest);
+        cmd("play.reload", "Play", "Hot-Reload Project Data", Shortcuts.plain(KeyEvent.VK_F6), "", this::reloadProject);
+        cmd("world.save", "World", "Save Voxel World", none, "", this::saveVoxelWorld);
+        cmd("world.load", "World", "Load Voxel World", none, "", this::loadVoxelWorld);
+        cmd("world.bake", "World", "Bake GI Lightmaps", none, "Draft, High or Ultra preset", this::beginBake);
+        cmd("world.add", "World", "Add Object", none, "Light, crystal, NPC, trigger…", this::showAddObjectPicker);
+        cmd("view.theme", "Settings", "Toggle Rose Dawn / E_DX Rose Theme", none, "", this::toggleTheme);
+        cmd("view.cpu", "Settings", "Use CPU Preview for 3D", none, "Draw the 3D scene without OpenGL", () -> applyFix(FriendlyError.FIX_CPU_PREVIEW));
+        for (ProjectHub.ProjectProfile profile : ProjectHub.ProjectProfile.values()) {
+            cmd("profile." + profile.id, "Profile", "Switch to " + profile.id,
+                none, profile.initializes3dRenderer ? "Opens 3D workspaces (uses the GPU)" : "No GPU (0 MB VRAM)",
+                () -> profileBox.setSelectedItem(profile));
+        }
+        registerWorkspaceCommands();
+    }
+
+    private void registerWorkspaceCommands() {
+        commands.unregisterCategory("Workspace");
+        for (int i = 0; i < workspaceOrder.length; i++) {
+            WorkspaceState.Workspace workspace = workspaceOrder[i];
+            if (indexOfWorkspace(workspace) < 0) continue;
+            cmd("workspace." + workspace.name(), "Workspace", workspaceTitle(workspace),
+                Shortcuts.menu(KeyEvent.VK_1 + i), "", () -> selectWorkspace(workspace));
+        }
+    }
+
+    private void cmd(String id, String category, String title, KeyStroke key, String description, Runnable action) {
+        commands.register(id, category, title, Shortcuts.text(key), description, action);
     }
 
     private void rebuildWorkspaceTabs() {
@@ -372,7 +758,8 @@ final class StudioMainWindow {
 
         ProjectHub.ProjectProfile profile = (ProjectHub.ProjectProfile) profileBox.getSelectedItem();
         if (profile == null) return;
-        if (viewport != null && !profile.initializes3dRenderer) {
+        if (viewport != null) {
+            // Rebuilding always creates a fresh viewport; release the old GL canvas and timer first.
             viewport.stop();
             viewport = null;
         }
@@ -386,6 +773,8 @@ final class StudioMainWindow {
                 case KERNEL_OS -> createKernelWorkspace();
             };
             workspaces.addTab(workspaceTitle(workspace), content);
+            workspaces.setToolTipTextAt(workspaces.getTabCount() - 1, Shortcuts.tip(workspaceDescription(workspace),
+                Shortcuts.menu(KeyEvent.VK_1 + workspace.ordinal())));
         }
         int selectedIndex = indexOfWorkspace(workspaceState.snapshot().workspace());
         if (selectedIndex >= 0) workspaces.setSelectedIndex(selectedIndex);
@@ -448,6 +837,15 @@ final class StudioMainWindow {
                 showInspector(new NodeRef("entity", entities.get(Math.floorMod(index, entities.size()))));
             }
         });
+        viewport.setFallbackListener(reason -> SwingUtilities.invokeLater(() -> {
+            updateStatusRight();
+            if (!ViewportWidget.cpuPreviewRequested()) {
+                showError(FriendlyError.of("3D is using the CPU preview",
+                    "OpenGL 3.3 could not start here (" + reason + "), so the scene is drawn by the CPU.",
+                    "Common in virtual machines, remote desktops and older GPUs. Editing, playing and baking still work.",
+                    "Open Environment Doctor", "doctor"));
+            }
+        }));
         if (runtime != null) {
             viewport.setMovementInput(runtime::move);
             viewport.setEntities(runtime.snapshot().entities());
@@ -458,17 +856,22 @@ final class StudioMainWindow {
         JToolBar controls = new JToolBar();
         controls.setFloatable(false);
 
-        JButton moveBtn = new JButton("Move [W]");
-        moveBtn.addActionListener(e -> { viewport.setGizmoMode(ViewportWidget.GizmoMode.MOVE); status.setText("Gizmo: Move [W]"); });
-        JButton rotBtn = new JButton("Rotate [E]");
-        rotBtn.addActionListener(e -> { viewport.setGizmoMode(ViewportWidget.GizmoMode.ROTATE); status.setText("Gizmo: Rotate [E]"); });
-        JButton scaleBtn = new JButton("Scale [R]");
-        scaleBtn.addActionListener(e -> { viewport.setGizmoMode(ViewportWidget.GizmoMode.SCALE); status.setText("Gizmo: Scale [R]"); });
+        JButton moveBtn = new JButton("Move");
+        moveBtn.setToolTipText("Move gizmo: drag the coloured arrows to move the selection (also in the Q menu)");
+        moveBtn.addActionListener(e -> { viewport.setGizmoMode(ViewportWidget.GizmoMode.MOVE); status.setText("Gizmo: Move"); });
+        JButton rotBtn = new JButton("Rotate");
+        rotBtn.setToolTipText("Rotate gizmo (also in the Q menu)");
+        rotBtn.addActionListener(e -> { viewport.setGizmoMode(ViewportWidget.GizmoMode.ROTATE); status.setText("Gizmo: Rotate"); });
+        JButton scaleBtn = new JButton("Scale");
+        scaleBtn.setToolTipText("Scale gizmo (also in the Q menu)");
+        scaleBtn.addActionListener(e -> { viewport.setGizmoMode(ViewportWidget.GizmoMode.SCALE); status.setText("Gizmo: Scale"); });
 
         JToggleButton snapBtn = new JToggleButton("Grid Snap");
-        snapBtn.addActionListener(e -> { viewport.setGridSnap(snapBtn.isSelected()); status.setText("Grid Snap: " + snapBtn.isSelected()); });
+        snapBtn.setToolTipText("Snap moved objects to the grid");
+        snapBtn.addActionListener(e -> { viewport.setGridSnap(snapBtn.isSelected()); status.setText("Grid snap " + (snapBtn.isSelected() ? "on" : "off")); });
 
         JButton shadingBtn = new JButton("Shading: Lit + GI");
+        shadingBtn.setToolTipText("Cycle shading: Lit + GI → Shaded → Wireframe");
         shadingBtn.addActionListener(e -> {
             ViewportWidget.ShadingMode next = switch (viewport.shadingMode()) {
                 case LIT_GI -> ViewportWidget.ShadingMode.SHADED;
@@ -484,10 +887,13 @@ final class StudioMainWindow {
         });
 
         JToggleButton skyBtn = new JToggleButton("Skybox", true);
+        skyBtn.setToolTipText("Show the RBI Atmos sky or HDRI");
         skyBtn.addActionListener(e -> viewport.setShowSkybox(skyBtn.isSelected()));
         JToggleButton gridBtn = new JToggleButton("Grid", true);
+        gridBtn.setToolTipText("Show the ground grid");
         gridBtn.addActionListener(e -> viewport.setShowGrid(gridBtn.isSelected()));
         JToggleButton probesBtn = new JToggleButton("Probes", true);
+        probesBtn.setToolTipText("Show baked light probes");
         probesBtn.addActionListener(e -> viewport.setShowProbes(probesBtn.isSelected()));
 
         for (AbstractButton b : List.of(moveBtn, rotBtn, scaleBtn, snapBtn, shadingBtn, skyBtn, gridBtn, probesBtn)) {
@@ -538,20 +944,12 @@ final class StudioMainWindow {
         return kernelWorkbench;
     }
 
+    /**
+     * Keys that are not menu accelerators. Ctrl/Cmd+1..5, F1, F5, Shift+F5, F6 and the File
+     * shortcuts live on menu items so they appear in the menus and the Command Palette.
+     */
     private void installShortcuts() {
-        for (int i = 1; i <= 5; i++) {
-            final int selected = i - 1;
-            frame.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke("control " + i), "workspace." + i);
-            frame.getRootPane().getActionMap().put("workspace." + i, new AbstractAction() {
-                @Override public void actionPerformed(ActionEvent e) {
-                    if (selected < workspaces.getTabCount()) workspaces.setSelectedIndex(selected);
-                }
-            });
-        }
-        bind("F5", "play", this::togglePlay);
-        bind("shift F5", "playtest", this::startLocalPlaytest);
         bind("Q", "quick-actions", this::showQuickActions);
-        bind("F6", "reload", this::reloadProject);
         bindVoxelMovement(KeyEvent.VK_W, "voxel-forward",
             () -> voxelInput.forward = true, () -> voxelInput.forward = false);
         bindVoxelMovement(KeyEvent.VK_S, "voxel-backward",
@@ -569,7 +967,6 @@ final class StudioMainWindow {
             bindVoxelMovement(KeyEvent.VK_0 + slot, "voxel-slot-" + slot,
                 () -> { if (voxelSession != null) voxelSession.selectSlot(selected); }, () -> { });
         }
-        bind("control S", "save", this::saveScript);
         bind("E", "mobsi", () -> {
             if (runtime != null && runtime.interact()) log("mobsi: anvil interaction · +10 score");
         });
@@ -724,11 +1121,10 @@ final class StudioMainWindow {
         JPopupMenu menu = new JPopupMenu("Quick Actions (Q)");
         addQuickItem(menu, "Add Object…", this::showAddObjectPicker);
         menu.addSeparator();
-        addQuickItem(menu, "Move Gizmo [W]", () -> { viewport.setGizmoMode(ViewportWidget.GizmoMode.MOVE); status.setText("Move [W]"); });
-        addQuickItem(menu, "Rotate Gizmo [E]", () -> { viewport.setGizmoMode(ViewportWidget.GizmoMode.ROTATE); status.setText("Rotate [E]"); });
-        addQuickItem(menu, "Scale Gizmo [R]", () -> { viewport.setGizmoMode(ViewportWidget.GizmoMode.SCALE); status.setText("Scale [R]"); });
-        addQuickItem(menu, "Snap to Ground [G]", () -> { viewport.setGridSnap(true); status.setText("Snapped selection to ground"); });
-        addQuickItem(menu, "Focus Selected [F]", () -> status.setText("Focused on " + selectedEntity));
+        addQuickItem(menu, "Move Gizmo", () -> { viewport.setGizmoMode(ViewportWidget.GizmoMode.MOVE); status.setText("Gizmo: Move"); });
+        addQuickItem(menu, "Rotate Gizmo", () -> { viewport.setGizmoMode(ViewportWidget.GizmoMode.ROTATE); status.setText("Gizmo: Rotate"); });
+        addQuickItem(menu, "Scale Gizmo", () -> { viewport.setGizmoMode(ViewportWidget.GizmoMode.SCALE); status.setText("Gizmo: Scale"); });
+        addQuickItem(menu, "Turn On Grid Snap", () -> { viewport.setGridSnap(true); status.setText("Grid snap on"); });
         menu.addSeparator();
         addQuickItem(menu, "Bake GI Lightmaps…", this::beginBake);
         StudioLookAndFeel.styleHierarchy(menu, theme);
@@ -787,8 +1183,8 @@ final class StudioMainWindow {
             try {
                 voxelSession = new MarshintineVoxelSession(voxelWorldFile(), 0x4D415253L,
                     VoxelChunkEngine.Season.SPRING);
-            } catch (IOException failure) {
-                log("Marshintine world load failed: " + failure.getMessage());
+            } catch (IOException | RuntimeException failure) {
+                showError(FriendlyError.from("load the Marshintine world", failure));
                 return;
             }
         }
@@ -851,8 +1247,8 @@ final class StudioMainWindow {
             int dirty = voxelSession.save();
             log("Saved " + voxelSession.saveFile() + " (" + dirty + " dirty chunks written to region crate).");
             updateVoxelHud();
-        } catch (IOException failure) {
-            log("World save failed: " + failure.getMessage());
+        } catch (IOException | RuntimeException failure) {
+            showError(FriendlyError.from("save the voxel world", failure));
         }
     }
 
@@ -863,8 +1259,8 @@ final class StudioMainWindow {
                 VoxelChunkEngine.Season.SPRING);
             log("Loaded world regions from " + voxelWorldFile());
             updateVoxelHud();
-        } catch (IOException failure) {
-            log("World load failed: " + failure.getMessage());
+        } catch (IOException | RuntimeException failure) {
+            showError(FriendlyError.from("load the voxel world", failure));
         }
     }
 
@@ -937,7 +1333,10 @@ final class StudioMainWindow {
             log("Launched " + request.kind().displayName + " (pid " + process.pid() + ") with prompt: "
                 + (request.prompt().isBlank() ? "<empty>" : request.prompt()));
         } catch (IOException | RuntimeException failure) {
-            log("CLI agent launch failed: " + failure.getMessage());
+            showError(FriendlyError.of("Could not start " + request.kind().displayName,
+                "The '" + request.kind().executable + "' command could not be started: " + failure.getMessage(),
+                "Install it (it must be on PATH, or in ~/.local/bin, Homebrew or npm's global folder) and reopen the AI Assistant tab.",
+                "", ""));
         }
     }
 
@@ -989,7 +1388,7 @@ final class StudioMainWindow {
             log("Exported " + target + " -> " + report.output().getFileName() + " (" + report.files().size() + " files)");
             for (String diag : report.diagnostics()) log("Export note: " + diag);
         } catch (Exception ex) {
-            JOptionPane.showMessageDialog(frame, "Export failed: " + ex.getMessage(), "Export Failed", JOptionPane.ERROR_MESSAGE);
+            showError(FriendlyError.from("export the " + target + " build", ex));
         }
     }
 
@@ -1105,10 +1504,14 @@ final class StudioMainWindow {
 
     private void loadProjectFolder(Path dir) {
         if (voxelPlaying) stopVoxelPlay();
+        else if (voxelSession != null && voxelSession.unsavedChunkCount() > 0) saveVoxelWorld();
+        voxelSession = null;
         closeProjectWatcher();
+        Path previous = projectPath;
         projectPath = dir.toAbsolutePath().normalize();
         try {
             runtime = new FirstGameRuntime(projectPath);
+            if (!projectPath.equals(previous)) rebuildWorkspaceTabs();
             if (aiPanel != null) aiPanel.setProjectDirectory(projectPath);
             if (viewport != null) {
                 viewport.setEntities(runtime.snapshot().entities());
@@ -1117,9 +1520,13 @@ final class StudioMainWindow {
             }
             refreshExplorer();
             startProjectWatcher();
+            recentProjects.remember(projectPath);
+            updateTitle();
+            if (errorBanner != null) errorBanner.hideBanner();
+            status.setText("Opened " + projectPath);
             log("Opened project " + projectPath);
-        } catch (IOException ex) {
-            log("Open failed: " + ex.getMessage());
+        } catch (IOException | RuntimeException ex) {
+            showError(FriendlyError.from("open the project " + projectPath.getFileName(), ex));
         }
     }
 
@@ -1140,8 +1547,8 @@ final class StudioMainWindow {
             activateEditorSession(session);
             status.setText("Editing " + key);
             log("Opened " + key.getFileName());
-        } catch (IOException ex) {
-            log("Cannot open " + path + ": " + ex.getMessage());
+        } catch (IOException | RuntimeException ex) {
+            showError(FriendlyError.from("open " + path.getFileName(), ex));
         }
     }
 
@@ -1166,8 +1573,8 @@ final class StudioMainWindow {
             refreshEditorTabTitle(activeEditorSession);
             status.setText("Saved " + file);
             log("Saved " + file.getFileName());
-        } catch (IOException ex) {
-            log("Save failed: " + ex.getMessage());
+        } catch (IOException | RuntimeException ex) {
+            showError(FriendlyError.from("save " + activeEditorSession.title().replace("* ", ""), ex));
         }
     }
 
@@ -1278,8 +1685,8 @@ final class StudioMainWindow {
             activeEditorSession.markSaved();
             refreshEditorTabTitle(activeEditorSession);
             refreshExplorer();
-        } catch (IOException ex) {
-            log("Save As failed: " + ex.getMessage());
+        } catch (IOException | RuntimeException ex) {
+            showError(FriendlyError.from("save " + target.getFileName(), ex));
         }
     }
 
@@ -1311,14 +1718,17 @@ final class StudioMainWindow {
         try {
             Files.createDirectories(target.getParent());
             if (Files.exists(target)) {
-                JOptionPane.showMessageDialog(frame, "File already exists: " + target);
+                showError(FriendlyError.of("That script already exists",
+                    target.getFileName() + " is already in " + target.getParent() + ".",
+                    "EDX-Studio never overwrites files. It has been opened instead; pick another name for a new script.", "", ""));
+                openScript(target);
                 return;
             }
             Files.writeString(target, source, StandardCharsets.UTF_8);
             openScript(target);
             refreshExplorer();
-        } catch (IOException ex) {
-            log("New script failed: " + ex.getMessage());
+        } catch (IOException | RuntimeException ex) {
+            showError(FriendlyError.from("create " + file, ex));
         }
     }
 
@@ -1329,27 +1739,7 @@ final class StudioMainWindow {
             "EDX source, crate, NBT, and schematic files",
             "rbis", "rbinbt", "glsl", "vert", "frag", "comp", "rbicrate", "schem", "schematic", "nbt", "dat"));
         if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
-        Path selected = chooser.getSelectedFile().toPath();
-        if (Files.isDirectory(selected)) {
-            loadProjectFolder(selected);
-            return;
-        }
-        String ext = extension(selected);
-        if (ext.equals("rbicrate")) {
-            try {
-                Path destination = Files.createTempDirectory("edx-open-crate-");
-                var result = new CrateProjectManager().unpackCrate(selected, destination);
-                if (!result.valid()) throw new IOException(String.join(", ", result.failures()));
-                loadProjectFolder(destination);
-                rebuildWorkspaceTabs();
-                return;
-            } catch (IOException e) {
-                log("Crate open failed: " + e.getMessage());
-                return;
-            }
-        }
-        if (isTextEditorFile(selected)) openScript(selected);
-        else openAsset(selected);
+        openPath(chooser.getSelectedFile().toPath());
     }
 
     private static boolean isTextEditorFile(Path p) {
@@ -1371,10 +1761,10 @@ final class StudioMainWindow {
         if (!target.toString().endsWith(".rbicrate")) target = Path.of(target + ".rbicrate");
         try {
             new CrateProjectManager().packCrate(projectPath, target);
-            status.setText("Packed " + target.getFileName());
+            status.setText("Packed " + target.getFileName() + " · share this one file to send the whole project");
             log("Created " + target);
         } catch (IOException | RuntimeException ex) {
-            log("Crate pack failed: " + ex.getMessage());
+            showError(FriendlyError.from("pack " + target.getFileName(), ex));
         }
     }
 
@@ -1396,6 +1786,7 @@ final class StudioMainWindow {
             refreshEditorTabTitle(s);
         }
         if (inspectorPanel != null) inspectorPanel.setTheme(value);
+        if (errorBanner != null) errorBanner.setTheme(value);
         if (aiPanel != null) aiPanel.setTheme(value);
         if (nbtWorkspace != null) nbtWorkspace.setTheme(value);
         if (texturePanel != null) texturePanel.setTheme(value);
@@ -1411,6 +1802,7 @@ final class StudioMainWindow {
         diagnostics.setBackground(Color.decode(value.background()));
         diagnostics.setForeground(Color.decode(value.text()));
         status.setForeground(Color.decode(value.text()));
+        statusRight.setForeground(Color.decode(value.orchid()));
         frame.getContentPane().repaint();
     }
 
@@ -1434,6 +1826,7 @@ final class StudioMainWindow {
         if (viewport != null) viewport.stop();
         if (localPlaytest != null) localPlaytest.close();
         if (kernelWorkbench != null) kernelWorkbench.close();
+        saveWindowState();
         frame.dispose();
     }
 
@@ -1453,6 +1846,27 @@ final class StudioMainWindow {
             case MODELER_VOXEL, QUEST_LOGIC -> p == ProjectHub.ProjectProfile.GAME_3D
                 || p == ProjectHub.ProjectProfile.MODDING || p == ProjectHub.ProjectProfile.ALL_IN_ONE;
             case KERNEL_OS -> p == ProjectHub.ProjectProfile.KERNEL_OS || p == ProjectHub.ProjectProfile.ALL_IN_ONE;
+        };
+    }
+
+    static String profileLabel(ProjectHub.ProjectProfile profile) {
+        return switch (profile) {
+            case CODE_ONLY -> "Code only · no GPU";
+            case APP_UI -> "Desktop app / UI · no GPU";
+            case KERNEL_OS -> "Kernel & OS · no GPU";
+            case GAME_3D -> "3D game";
+            case MODDING -> "Voxel & modding";
+            case ALL_IN_ONE -> "All-in-one";
+        };
+    }
+
+    private static String workspaceDescription(WorkspaceState.Workspace w) {
+        return switch (w) {
+            case CODE_AI -> "Scripts, AI assistant, NBT & schematic tools";
+            case HAMMER_WORLD -> "3D viewport, sky, lighting, GI bakes and playtests";
+            case MODELER_VOXEL -> "Cuboid modeler and 2D texture studio";
+            case QUEST_LOGIC -> "Visual quest and logic graph";
+            case KERNEL_OS -> "RBI kernel hooks and the QEMU serial workbench";
         };
     }
 

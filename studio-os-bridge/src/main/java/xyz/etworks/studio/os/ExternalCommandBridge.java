@@ -1,12 +1,10 @@
 package xyz.etworks.studio.os;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import xyz.etworks.studio.core.ExecutableLocator;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
@@ -82,24 +80,8 @@ public final class ExternalCommandBridge {
         }
     }
 
+    /** PATH, PATHEXT and well-known install folders; never spawns which/where. */
     public boolean isExecutableAvailable(String executable) {
-        if (executable == null || executable.isBlank()) return false;
-        if (executable.indexOf('/') >= 0 || executable.indexOf(java.io.File.separatorChar) >= 0) {
-            Path candidate = Path.of(executable);
-            return Files.isExecutable(candidate) && Files.isRegularFile(candidate);
-        }
-        String path = System.getenv("PATH");
-        if (path == null) return false;
-        boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
-        for (String directory : path.split(java.io.File.pathSeparator)) {
-            List<String> candidates = windows
-                ? List.of(executable, executable + ".exe", executable + ".cmd", executable + ".bat")
-                : List.of(executable);
-            for (String candidateName : candidates) {
-                Path candidate = Path.of(directory, candidateName);
-                if (Files.isExecutable(candidate) && Files.isRegularFile(candidate)) return true;
-            }
-        }
-        return false;
+        return new ExecutableLocator().isAvailable(executable);
     }
 }

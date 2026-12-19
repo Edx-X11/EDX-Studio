@@ -14,6 +14,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class EditorTabSessionTest {
     @Test
     void preservesBufferDirtyIndicatorCaretAndLookAndFeelDefaults() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless(),
+            "Swing text components need a display; CI runs this under Xvfb");
         AtomicReference<EditorTabSession> ref = new AtomicReference<>();
         AtomicInteger changes = new AtomicInteger();
         SwingUtilities.invokeAndWait(() -> {

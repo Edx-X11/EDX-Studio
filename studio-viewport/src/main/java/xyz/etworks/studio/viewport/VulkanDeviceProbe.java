@@ -43,8 +43,8 @@ public final class VulkanDeviceProbe {
                 return Result.unavailable("Vulkan 1.3 loader not available");
             boolean portability = instanceExtensions(stack).contains(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
             VkApplicationInfo app = VkApplicationInfo.calloc(stack).sType$Default()
-                .pApplicationName(stack.UTF8("EDX-Studio")).applicationVersion(VK_MAKE_VERSION(0,5,1))
-                .pEngineName(stack.UTF8("EDX-Studio")).engineVersion(VK_MAKE_VERSION(0,5,1))
+                .pApplicationName(stack.UTF8("EDX-Studio")).applicationVersion(vkVersion())
+                .pEngineName(stack.UTF8("EDX-Studio")).engineVersion(vkVersion())
                 .apiVersion(VK_API_VERSION_1_3);
             VkInstanceCreateInfo create = VkInstanceCreateInfo.calloc(stack).sType$Default().pApplicationInfo(app);
             if (portability) create.flags(VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR)
@@ -101,6 +101,16 @@ public final class VulkanDeviceProbe {
         } finally {
             if (instance != null) vkDestroyInstance(instance, null);
         }
+    }
+
+    /** Encodes the build version (for example 0.6.0) the way Vulkan drivers expect. */
+    static int vkVersion() {
+        String[] parts = xyz.etworks.studio.core.StudioVersion.current().split("[.-]");
+        int[] numbers = new int[3];
+        for (int i = 0; i < 3 && i < parts.length; i++) {
+            try { numbers[i] = Integer.parseInt(parts[i]); } catch (NumberFormatException ignored) { }
+        }
+        return VK_MAKE_VERSION(numbers[0], numbers[1], numbers[2]);
     }
 
     private static String deviceTypeName(int type) {

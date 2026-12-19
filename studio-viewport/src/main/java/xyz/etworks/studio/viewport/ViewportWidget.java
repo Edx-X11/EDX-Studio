@@ -46,6 +46,22 @@ public final class ViewportWidget extends JPanel {
     private volatile boolean voxelPlayMode;
     private boolean voxelDragging;
     private int lastVoxelX, lastVoxelY;
+    private String fallbackReason;
+    private Consumer<String> fallbackListener = ignored -> {};
+    private static volatile boolean preferCpuPreview;
+
+    /**
+     * Makes every viewport created afterwards start on the deterministic CPU preview. Also
+     * enabled by {@code -Dedx.studio.renderer=cpu} or {@code EDX_STUDIO_RENDERER=cpu}.
+     */
+    public static void setPreferCpuPreview(boolean value) { preferCpuPreview = value; }
+
+    public static boolean cpuPreviewRequested() {
+        if (preferCpuPreview) return true;
+        String property = System.getProperty("edx.studio.renderer", "");
+        String env = System.getenv("EDX_STUDIO_RENDERER");
+        return "cpu".equalsIgnoreCase(property.trim()) || (env != null && "cpu".equalsIgnoreCase(env.trim()));
+    }
 
     public ViewportWidget(StudioTheme theme, Consumer<String> log, Consumer<Integer> selection) {
         super(new BorderLayout());
@@ -84,6 +100,14 @@ public final class ViewportWidget extends JPanel {
                 voxelInput.onLook(dx * 0.25f, -dy * 0.25f);
             }
         });
+        if (cpuPreviewRequested()) {
+            installSoftwareFallback("CPU preview selected");
+            return;
+        }
+        if (GraphicsEnvironment.isHeadless()) {
+            installSoftwareFallback("No display available");
+            return;
+        }
         try {
             renderer = new ViewportRenderer(this.selection);
             renderer.setEntities(entities);
@@ -91,7 +115,7 @@ public final class ViewportWidget extends JPanel {
             frameTimer = new Timer(16, e -> renderFrame());
             frameTimer.start();
             this.log.accept("OpenGL 3.3 core viewport requested; Vulkan capabilities are reported separately.");
-        } catch (Exception | LinkageError failure) {
+        } catch (Exception | LinkageError | InternalError failure) {
             installSoftwareFallback("OpenGL unavailable: " + safeMessage(failure));
         }
     }
@@ -188,30 +212,60 @@ public final class ViewportWidget extends JPanel {
 
     public void stop() {
         if (frameTimer != null) frameTimer.stop();
-        if (renderer != null) try { renderer.disposeCanvas(); } catch (RuntimeException ignored) { }
+        if (renderer != null) try { renderer.disposeCanvas(); } catch (RuntimeException | LinkageError ignored) { }
     }
 
     private void renderFrame() {
         if (renderer == null || !renderer.isDisplayable()) return;
         try {
             renderer.render();
-        } catch (RuntimeException | LinkageError failure) {
+        } catch (RuntimeException | LinkageError | InternalError failure) {
             if (frameTimer != null) frameTimer.stop();
             installSoftwareFallback("OpenGL context failed: " + safeMessage(failure));
         }
     }
 
+    /** True when the scene is drawn by the CPU preview instead of OpenGL. */
+    public boolean usingCpuPreview() { return softwarePreview != null; }
+
+    /** Why the CPU preview is in use, or empty when OpenGL is active. */
+    public String fallbackReason() { return fallbackReason == null ? "" : fallbackReason; }
+
+    /** Plain-English renderer status for the Environment Doctor and status bar. */
+    public String rendererDescription() {
+        return usingCpuPreview() ? "CPU preview (" + fallbackReason() + ")" : "OpenGL 3.3 core";
+    }
+
+    /**
+     * Called (on the EDT) whenever the viewport falls back to the CPU preview. If the fallback
+     * already happened during construction, the listener is called immediately.
+     */
+    public void setFallbackListener(Consumer<String> listener) {
+        fallbackListener = listener == null ? ignored -> {} : listener;
+        if (fallbackReason != null) fallbackListener.accept(fallbackReason);
+    }
+
+    /** One-click fix: stop OpenGL and draw with the CPU preview from now on. */
+    public void switchToCpuPreview(String reason) {
+        if (usingCpuPreview()) return;
+        installSoftwareFallback(reason == null || reason.isBlank() ? "CPU preview selected" : reason);
+    }
+
     private void installSoftwareFallback(String reason) {
+        fallbackReason = reason;
         if (frameTimer != null) frameTimer.stop();
         if (renderer != null) {
-            renderHost.remove(renderer);
+            ViewportRenderer failed = renderer;
             renderer = null;
+            renderHost.remove(failed);
+            try { failed.disposeCanvas(); } catch (RuntimeException | LinkageError ignored) { }
         }
         softwarePreview = new SoftwarePreview();
         renderHost.add(softwarePreview, BorderLayout.CENTER);
         renderHost.revalidate();
         renderHost.repaint();
         log.accept(reason + "; using deterministic CPU scene preview.");
+        fallbackListener.accept(reason);
     }
 
     private static String safeMessage(Throwable t) {

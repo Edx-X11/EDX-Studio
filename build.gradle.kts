@@ -31,6 +31,12 @@ subprojects {
 
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
+        // Keep tests away from the developer's real settings and recent-projects list.
+        systemProperty("edx.studio.home", rootProject.layout.buildDirectory.dir("test-home").get().asFile.absolutePath)
+        testLogging {
+            events("failed", "skipped")
+            exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        }
     }
 }
 

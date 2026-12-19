@@ -11,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RbiEditorPasteTest {
     @Test void multilineCrLfPasteKeepsCaretHighlightsAndSupportsUndoRedo() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless(),
+            "Swing text components need a display; CI runs this under Xvfb");
         AtomicReference<RbiEditorPanel> panelRef = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {
             var panel = new RbiEditorPanel(StudioTheme.ROSE_DARK, "fn first() {}\n");

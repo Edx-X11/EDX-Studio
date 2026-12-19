@@ -3,32 +3,83 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>EDX-Studio v0.6.0</title>
+  <title>EDX-Studio · RBIScript and voxel world workstation</title>
+  <meta name="description" content="EDX-Studio is a free, MIT-licensed desktop studio for RBIScript, voxel worlds, NBT tools and .rbicrate projects on Windows, macOS, Linux and FreeBSD.">
   <style>
-    :root { color-scheme: dark; --bg:#18131D; --surface:#261E2E; --accent:#F472B6; --text:#FDF7FA; }
-    body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,sans-serif; }
-    main { max-width:960px; margin:auto; padding:48px 24px; }
-    a { color:var(--accent); } code, pre { background:var(--surface); border-radius:8px; }
-    code { padding:.15em .35em; } pre { padding:16px; overflow:auto; } .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; }
-    section { background:var(--surface); border-radius:12px; padding:20px; }
+    :root { color-scheme: dark; --bg:#18131D; --surface:#261E2E; --line:#3A2C47; --accent:#F472B6; --orchid:#C084FC; --text:#FDF7FA; --muted:#CDBFD6; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    main { max-width:1040px; margin:auto; padding:56px 24px 72px; }
+    a { color:var(--accent); }
+    h1 { font-size:clamp(2rem,5vw,3rem); margin:0 0 8px; color:var(--accent); letter-spacing:-.02em; }
+    h2 { margin:48px 0 16px; color:var(--orchid); }
+    .lead { font-size:1.15rem; color:var(--muted); max-width:720px; }
+    .cta { display:flex; flex-wrap:wrap; gap:12px; margin:24px 0 8px; }
+    .button { display:inline-block; padding:10px 18px; border-radius:10px; background:var(--accent); color:var(--bg); font-weight:600; text-decoration:none; }
+    .button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+    code, pre { background:var(--surface); border-radius:8px; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
+    code { padding:.12em .35em; font-size:.92em; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:16px; }
+    .card { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:20px; }
+    .card h3 { margin:0 0 6px; color:var(--accent); font-size:1.05rem; }
+    .card p { margin:0; color:var(--muted); }
+    table { width:100%; border-collapse:collapse; background:var(--surface); border-radius:14px; overflow:hidden; }
+    th, td { text-align:left; padding:10px 14px; border-bottom:1px solid var(--line); vertical-align:top; }
+    th { color:var(--orchid); font-weight:600; }
+    tr:last-child td { border-bottom:none; }
+    ol li { margin:6px 0; }
+    kbd { background:var(--surface); border:1px solid var(--line); border-bottom-width:2px; border-radius:6px; padding:0 6px; font-family:inherit; font-size:.9em; }
+    footer { margin-top:56px; color:var(--muted); font-size:.9rem; }
   </style>
 </head>
 <body><main>
-  <h1>EDX-Studio v0.6.0</h1>
-  <p>EDX-Studio v0.6.0 delivers a full E_DX Rose workstation with multi-tab piece-table editing, Welcome/Template Hub, typed X/Y/Z inspector, RBI Atmos skybox + HDRI loader, Bakery GI presets with Rose Crystal bounce &amp; edge-aware denoising, binary NBT/<code>.rbinbt</code>/<code>.schem</code> tools, <code>16x128x16</code> greedy-meshed voxel chunks, 2-player local playtest, offline AI diff assistant, and multi-target export.</p>
-  <div class="grid">
-    <section><h2>Build</h2><pre><code>./gradlew test
-./gradlew assemble</code></pre></section>
-    <section><h2>Run</h2><pre><code>./gradlew run --args="--profile=code_only"</code></pre></section>
+  <h1>EDX-Studio</h1>
+  <p class="lead">A free desktop workstation for the RBI ecosystem: write RBIScript, build and play
+    voxel worlds, edit NBT and schematics, and share whole projects as one <code>.rbicrate</code>.
+    Windows, macOS, Linux and FreeBSD. MIT licensed.</p>
+  <div class="cta">
+    <a class="button" href="https://github.com/Edx-X11/EDX-Studio/releases/latest">Download the latest release</a>
+    <a class="button secondary" href="https://github.com/Edx-X11/EDX-Studio">Source on GitHub</a>
   </div>
-  <h2>Project profiles</h2>
-  <p><code>code_only</code>, <code>app_ui</code>, <code>kernel_os</code>, <code>game_3d</code>, <code>modding</code>, and <code>all</code>.</p>
-  <h2>Phase 5 Highlights</h2>
-  <p>No-argument and <code>code_only</code> startup allocate <code>0 MB</code> VRAM and never initialize OpenGL or Vulkan. In 3D profiles, Vulkan 1.3 capabilities are probed with native-heap extension buffers, and the World workspace provides RBI Atmos 24h skybox/fog/weather/ACES post-processing, Bakery GI baking, and <code>Shift+F5</code> 2-player split-screen playtest.</p>
-  <p>Voxel &amp; crate tools include lossless binary <code>.nbt</code> &harr; <code>.rbinbt</code> conversion, Sponge v2/v3 <code>.schem</code> &amp; classic <code>.schematic</code> import/export, RLE-compressed <code>.rbicrate</code> world saves, and <code>rbitex.json</code> (<code>"format": "0.1"</code>) texture pack loading.</p>
-  <h2>Export &amp; Packaging</h2>
-  <pre><code>./gradlew run --args="--export=vpm --namespace=rbi"
-./gradlew run --args="--target=mc-datapack --namespace=rbi"</code></pre>
-  <p><a href="https://github.com/Edx-X11/EDX-Studio">Repository</a> · <a href="https://github.com/Edx-X11/EDX-Studio/wiki">Wiki</a> · <a href="https://github.com/Edx-X11/EDX-Studio/releases">Releases</a></p>
+
+  <h2>Pick your download</h2>
+  <p>Installers bundle their own Java runtime. File names include the version number.</p>
+  <table>
+    <tr><th>Platform</th><th>File</th><th>How</th></tr>
+    <tr><td>Windows 10/11 x64</td><td><code>…-windows-x64.exe</code> · <code>.msi</code> · <code>-portable.zip</code></td><td>Run the installer (no admin needed) or unzip the portable build</td></tr>
+    <tr><td>macOS Apple silicon</td><td><code>…-mac-apple-silicon.dmg</code></td><td>Drag to Applications; first launch: right-click → Open</td></tr>
+    <tr><td>macOS Intel</td><td><code>…-mac-intel.dmg</code></td><td>Drag to Applications; first launch: right-click → Open</td></tr>
+    <tr><td>Debian / Ubuntu</td><td><code>edx-studio_…_amd64.deb</code></td><td><code>sudo apt install ./edx-studio_…_amd64.deb</code></td></tr>
+    <tr><td>Any Linux x64</td><td><code>…-linux-x64.tar.gz</code></td><td>Unpack, run <code>edx-studio/bin/edx-studio</code></td></tr>
+    <tr><td>Arch Linux</td><td><code>PKGBUILD</code></td><td><code>makepkg -si</code></td></tr>
+    <tr><td>FreeBSD</td><td><code>build-bsd.sh</code></td><td><code>pkg install openjdk21 git</code>, then <code>sh build-bsd.sh --install &lt;version&gt;</code></td></tr>
+    <tr><td>Any OS with Java 21</td><td><code>…-all.jar</code></td><td><code>java -jar EDX-Studio-…-all.jar</code></td></tr>
+  </table>
+  <p><code>SHA256SUMS.txt</code> in every release lists a checksum for each file.</p>
+
+  <h2>Start in 30 seconds</h2>
+  <ol>
+    <li>Open EDX-Studio. The <strong>Welcome Hub</strong> shows four starting points: Code &amp; Scripting, 3D Voxel World, First Game Template, and Open Project / <code>.rbicrate</code>.</li>
+    <li>Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> (<kbd>⌘</kbd><kbd>⇧</kbd><kbd>P</kbd> on macOS) and type what you want to do.</li>
+    <li>Press <kbd>F5</kbd> to play, <kbd>Shift</kbd>+<kbd>F5</kbd> for 2-player split-screen, <kbd>F1</kbd> for the Quick Tour.</li>
+    <li>Share the project with <strong>File → Pack .rbicrate</strong>.</li>
+  </ol>
+
+  <h2>What's inside</h2>
+  <div class="grid">
+    <div class="card"><h3>Code &amp; AI</h3><p>Multi-tab RBIScript editor with diagnostics, an offline AI diff assistant, and one-click terminal agents.</p></div>
+    <div class="card"><h3>World &amp; Hammer</h3><p>OpenGL 3.3 viewport, sky and HDRI, CPU GI bakes, the Marshintine voxel sandbox and split-screen playtests.</p></div>
+    <div class="card"><h3>NBT &amp; schematics</h3><p>Binary <code>.nbt</code>, the readable <code>.rbinbt</code> format with line-and-column errors, and <code>.schem</code> import/export.</p></div>
+    <div class="card"><h3>Zero-VRAM start</h3><p>Code mode never touches the GPU. Without OpenGL the 3D view switches to a CPU preview by itself.</p></div>
+    <div class="card"><h3>Environment Doctor</h3><p>Checks Java, the <code>rbis</code> CLI, rendering and folders, with one-click fixes. Also <code>edx-studio --doctor</code>.</p></div>
+    <div class="card"><h3>Friendly errors</h3><p>Problems explain what happened, why, and offer a fix button instead of a stack trace.</p></div>
+  </div>
+
+  <footer>
+    <a href="https://github.com/Edx-X11/EDX-Studio#readme">README</a> ·
+    <a href="https://github.com/Edx-X11/EDX-Studio/releases">All releases</a> ·
+    <a href="https://github.com/Edx-X11/EDX-Studio/issues">Report a problem</a> ·
+    MIT licence · Built by Maddie/Matta (E_DX), Glasgow
+  </footer>
 </main></body>
 </html>
