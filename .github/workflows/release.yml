@@ -3,9 +3,10 @@ name: Release
 # Every push to main publishes a v<version>-ci.<run> prerelease; every v* tag publishes the
 # stable release. Assets: Windows .exe/.msi/portable .zip, macOS Apple-silicon and Intel .dmg,
 # Linux .deb/portable .tar.gz, the universal -all.jar, PKGBUILD, build-bsd.sh and SHA256SUMS.txt.
+# Pushing a release-check/* branch builds every installer without publishing anything.
 on:
   push:
-    branches: [main]
+    branches: [main, 'release-check/**']
     tags: ['v*']
   workflow_dispatch:
 
@@ -137,7 +138,15 @@ jobs:
           done
           sha256sum -- * > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
+      - name: Keep the installers of a release-check build
+        if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-release-assets
+          path: release-assets/*
+      - name: Publish the GitHub release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
