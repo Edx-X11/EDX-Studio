@@ -104,6 +104,18 @@ public final class ViewportRenderer extends AWTGLCanvas {
         });
     }
 
+    /**
+     * A canvas that never got a drawing surface (never shown, or shown on a desktop without
+     * OpenGL) throws from lwjgl3-awt's dispose on Windows; closing a window must not fail.
+     */
+    @Override public void removeNotify() {
+        try {
+            super.removeNotify();
+        } catch (RuntimeException | LinkageError ignored) {
+            // Nothing was created, so there is nothing to release.
+        }
+    }
+
     private static GLData coreProfile() {
         GLData data = new GLData();
         data.majorVersion = 3;
