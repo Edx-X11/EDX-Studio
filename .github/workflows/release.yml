@@ -121,7 +121,7 @@ jobs:
       - name: Smoke-test the app inside the dmg
         run: |
           DMG=$(ls dist/*.dmg)
-          MOUNT=$(hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
+          MOUNT=$(yes | hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
           "$MOUNT/EDX-Studio.app/Contents/MacOS/EDX-Studio" --version
           "$MOUNT/EDX-Studio.app/Contents/MacOS/EDX-Studio" --doctor
           hdiutil detach "$MOUNT"

@@ -21,6 +21,9 @@ WORK="build/jpackage-linux"
 mkdir -p dist
 rm -rf "$WORK"
 ./gradlew --no-daemon installDist :app:generateStudioIcons :app:jlinkRuntime -PreleaseVersion="$VERSION"
+# jpackage input: the jars plus the licence texts, which then ship inside the app.
+mkdir -p "$WORK/input"
+cp "$LIB"/*.jar LICENSE THIRD-PARTY-NOTICES.md "$WORK/input/"
 
 set -- \
   --name edx-studio \
@@ -28,7 +31,7 @@ set -- \
   --vendor "RBIndustries (E_DX)" \
   --description "Java 21 workstation for RBIScript, voxel worlds and RBI projects" \
   --copyright "Copyright (c) Maddie/Matta (E_DX). MIT licence." \
-  --input "$LIB" \
+  --input "$WORK/input" \
   --main-jar "app-$VERSION.jar" \
   --main-class xyz.etworks.studio.app.StudioApp \
   --runtime-image "$RUNTIME" \
@@ -37,7 +40,6 @@ set -- \
 
 # Portable app image (bundled runtime): EDX-Studio-<version>-linux-<arch>.tar.gz
 jpackage --type app-image "$@" --dest "$WORK/image"
-cp LICENSE THIRD-PARTY-NOTICES.md "$WORK/image/edx-studio/"
 tar -czf "dist/EDX-Studio-${VERSION}-linux-${ARCH}.tar.gz" -C "$WORK/image" edx-studio
 
 # Debian package with menu entry and file associations.

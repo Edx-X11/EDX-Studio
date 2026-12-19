@@ -22,6 +22,9 @@ if (Test-Path $Work) { Remove-Item -Recurse -Force $Work }
 
 & .\gradlew.bat --no-daemon installDist :app:generateStudioIcons :app:jlinkRuntime "-PreleaseVersion=$Version"
 if ($LASTEXITCODE -ne 0) { throw "Gradle build failed" }
+# jpackage input: the jars plus the licence texts, which then ship inside the app.
+New-Item -ItemType Directory -Force -Path "$Work\input" | Out-Null
+Copy-Item app\build\install\edx-studio\lib\*.jar, LICENSE, THIRD-PARTY-NOTICES.md "$Work\input\"
 
 $common = @(
     "--name", "EDX-Studio",
@@ -29,7 +32,7 @@ $common = @(
     "--vendor", "RBIndustries (E_DX)",
     "--description", "Java 21 workstation for RBIScript, voxel worlds and RBI projects",
     "--copyright", "Copyright (c) Maddie/Matta (E_DX). MIT licence.",
-    "--input", "app\build\install\edx-studio\lib",
+    "--input", "$Work\input",
     "--main-jar", "app-$Version.jar",
     "--main-class", "xyz.etworks.studio.app.StudioApp",
     "--runtime-image", "app\build\jlink-runtime",
@@ -59,6 +62,5 @@ foreach ($type in @("exe", "msi")) {
 
 jpackage --type app-image @common --dest "$Work\image"
 if ($LASTEXITCODE -ne 0) { throw "jpackage app-image failed" }
-Copy-Item LICENSE, THIRD-PARTY-NOTICES.md "$Work\image\EDX-Studio\"
 Compress-Archive -Path "$Work\image\EDX-Studio" -DestinationPath "$OutDir\EDX-Studio-$Version-windows-$Arch-portable.zip" -Force
 Get-ChildItem $OutDir

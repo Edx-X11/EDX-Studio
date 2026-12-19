@@ -22,8 +22,12 @@ WORK="build/jpackage-mac"
 mkdir -p dist
 rm -rf "$WORK"
 ./gradlew --no-daemon installDist :app:generateStudioIcons :app:jlinkRuntime -PreleaseVersion="$VERSION"
+# jpackage input: the jars plus the licence texts, which then ship inside the app.
+mkdir -p "$WORK/input"
+cp app/build/install/edx-studio/lib/*.jar LICENSE THIRD-PARTY-NOTICES.md "$WORK/input/"
 
-# No -XstartOnFirstThread: EDX-Studio is a Swing app using an AWT OpenGL canvas, and that flag
+# No --license-file: a click-through licence on opening a dmg only gets in the way (MIT needs
+# no acceptance; LICENSE and the third-party notices ship inside the app). No -XstartOnFirstThread: EDX-Studio is a Swing app using an AWT OpenGL canvas, and that flag
 # would block the AWT event thread on macOS.
 jpackage \
   --type dmg \
@@ -32,7 +36,7 @@ jpackage \
   --vendor "RBIndustries (E_DX)" \
   --description "Java 21 workstation for RBIScript, voxel worlds and RBI projects" \
   --copyright "Copyright (c) Maddie/Matta (E_DX). MIT licence." \
-  --input app/build/install/edx-studio/lib \
+  --input "$WORK/input" \
   --main-jar "app-$VERSION.jar" \
   --main-class xyz.etworks.studio.app.StudioApp \
   --runtime-image app/build/jlink-runtime \
@@ -42,7 +46,6 @@ jpackage \
   --mac-package-name "EDX-Studio" \
   --mac-package-identifier "xyz.etworks.edx-studio" \
   --mac-app-category "public.app-category.developer-tools" \
-  --license-file LICENSE \
   --file-associations packaging/associations/rbicrate.properties \
   --file-associations packaging/associations/rbis.properties \
   --file-associations packaging/associations/rbinbt.properties \
