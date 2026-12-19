@@ -1,8 +1,6 @@
 package xyz.etworks.studio.core;
 
-import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +41,7 @@ public final class CliAgentBridge {
     private static final String RB_TERM = "rb-term";
 
     private final Function<String, Optional<String>> resolver;
+    private final OsPlatform.Family family;
 
     public CliAgentBridge() {
         this(CliAgentBridge::findExecutableOnPath);
@@ -50,7 +49,13 @@ public final class CliAgentBridge {
 
     /** Injection point for deterministic tests; no external command is ever spawned here. */
     public CliAgentBridge(Function<String, Optional<String>> resolver) {
+        this(resolver, OsPlatform.current().family());
+    }
+
+    /** Fully injected variant so every platform's terminal command can be tested anywhere. */
+    public CliAgentBridge(Function<String, Optional<String>> resolver, OsPlatform.Family family) {
         this.resolver = Objects.requireNonNull(resolver, "resolver");
+        this.family = Objects.requireNonNull(family, "family");
     }
 
     public List<DetectedAgent> detectInstalledAgents() {
@@ -62,10 +67,16 @@ public final class CliAgentBridge {
         return List.copyOf(detected);
     }
 
-    /** Builds a cross-platform command without starting it. */
+    /**
+     * Builds a cross-platform command without starting it. Terminal agents need a real
+     * terminal window, so the command opens one: RB-Term when installed, otherwise a new
+     * console on Windows, Terminal.app on macOS, or the first desktop terminal found on
+     * Linux/BSD. Only when no terminal exists is the agent started directly.
+     */
     public List<String> buildLaunchCommand(CliAgentKind kind, Path projectDir, String initialPrompt) {
         Objects.requireNonNull(kind, "kind");
         Objects.requireNonNull(projectDir, "projectDir");
+        String dir = projectDir.toAbsolutePath().toString();
 
         List<String> agentArgs = new ArrayList<>();
         agentArgs.add(kind.executable);
@@ -79,13 +90,13 @@ public final class CliAgentBridge {
             List<String> command = new ArrayList<>();
             command.add(rbTerm.get());
             command.add("--working-directory");
-            command.add(projectDir.toAbsolutePath().toString());
+            command.add(dir);
             command.add("-e");
             command.addAll(agentArgs);
             return List.copyOf(command);
         }
 
-        if (isWindows()) {
+        if (family == OsPlatform.Family.WINDOWS) {
             List<String> command = new ArrayList<>();
             command.add("cmd.exe");
             command.add("/c");
@@ -96,7 +107,66 @@ public final class CliAgentBridge {
             command.add(String.join(" ", quoteWindowsArgs(agentArgs)));
             return List.copyOf(command);
         }
+        if (family == OsPlatform.Family.MACOS) {
+            String shellLine = "cd " + shellQuote(dir) + " && " + String.join(" ", agentArgs.stream().map(CliAgentBridge::shellQuote).toList());
+            return List.of("osascript",
+                "-e", "tell application \"Terminal\" to do script \"" + appleScriptEscape(shellLine) + "\"",
+                "-e", "tell application \"Terminal\" to activate");
+        }
+        for (TerminalEmulator terminal : TerminalEmulator.values()) {
+            Optional<String> found = resolver.apply(terminal.executable);
+            if (found.isEmpty()) continue;
+            List<String> command = new ArrayList<>();
+            command.add(found.get());
+            command.addAll(terminal.directoryArgs(dir));
+            command.addAll(terminal.execPrefix);
+            command.addAll(agentArgs);
+            return List.copyOf(command);
+        }
         return List.copyOf(agentArgs);
+    }
+
+    /** Desktop terminals probed in order on Linux and BSD. */
+    enum TerminalEmulator {
+        X_TERMINAL_EMULATOR("x-terminal-emulator", List.of("-e")),
+        KGX("kgx", List.of("--")),
+        GNOME_TERMINAL("gnome-terminal", List.of("--")),
+        KONSOLE("konsole", List.of("-e")),
+        XFCE4_TERMINAL("xfce4-terminal", List.of("-x")),
+        ALACRITTY("alacritty", List.of("-e")),
+        KITTY("kitty", List.of()),
+        FOOT("foot", List.of()),
+        WEZTERM("wezterm", List.of("--")),
+        XTERM("xterm", List.of("-e"));
+
+        final String executable;
+        final List<String> execPrefix;
+
+        TerminalEmulator(String executable, List<String> execPrefix) {
+            this.executable = executable;
+            this.execPrefix = execPrefix;
+        }
+
+        List<String> directoryArgs(String dir) {
+            return switch (this) {
+                case KGX, GNOME_TERMINAL, XFCE4_TERMINAL, FOOT -> List.of("--working-directory=" + dir);
+                case KONSOLE -> List.of("--workdir", dir);
+                case ALACRITTY -> List.of("--working-directory", dir);
+                case KITTY -> List.of("--directory", dir);
+                case WEZTERM -> List.of("start", "--cwd", dir);
+                default -> List.of();
+            };
+        }
+    }
+
+    /** POSIX single-quote quoting; safe for any byte sequence except NUL. */
+    public static String shellQuote(String value) {
+        if (value.matches("[A-Za-z0-9_./:@%+=,-]+")) return value;
+        return "'" + value.replace("'", "'\\''") + "'";
+    }
+
+    private static String appleScriptEscape(String value) {
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     /** Only called from an explicit UI action. */
@@ -110,38 +180,12 @@ public final class CliAgentBridge {
         return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
     }
 
-    /** Pure PATH probe with Windows PATHEXT handling; returns an absolute path when found. */
+    /**
+     * Pure filesystem probe (PATH, PATHEXT and well-known install folders such as Homebrew or
+     * npm's global bin); returns an absolute path when found.
+     */
     public static Optional<String> findExecutableOnPath(String binaryName) {
-        if (binaryName == null || binaryName.isBlank()) return Optional.empty();
-        String pathEnv = System.getenv("PATH");
-        if (pathEnv == null || pathEnv.isBlank()) return Optional.empty();
-
-        List<String> names = new ArrayList<>();
-        names.add(binaryName);
-        if (isWindows()) {
-            String ext = System.getenv("PATHEXT");
-            String[] extensions = ext == null || ext.isBlank()
-                    ? new String[]{".COM", ".EXE", ".BAT", ".CMD"}
-                    : ext.split(File.pathSeparator);
-            for (String candidate : extensions) {
-                String trimmed = candidate.trim();
-                if (!trimmed.isEmpty() && !names.contains(binaryName + trimmed.toLowerCase(Locale.ROOT))) {
-                    names.add(binaryName + trimmed.toLowerCase(Locale.ROOT));
-                }
-            }
-        }
-
-        for (String entry : pathEnv.split(File.pathSeparator, -1)) {
-            if (entry.isBlank()) continue;
-            Path dir = Path.of(entry);
-            for (String name : names) {
-                Path candidate = dir.resolve(name);
-                if (Files.isRegularFile(candidate) && Files.isExecutable(candidate)) {
-                    return Optional.of(candidate.toAbsolutePath().normalize().toString());
-                }
-            }
-        }
-        return Optional.empty();
+        return new ExecutableLocator().find(binaryName).map(Path::toString);
     }
 
     /** Quotes each argument for cmd.exe; multi-word prompts stay a single argument. */

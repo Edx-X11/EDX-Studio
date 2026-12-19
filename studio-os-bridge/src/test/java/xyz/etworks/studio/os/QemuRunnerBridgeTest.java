@@ -22,12 +22,14 @@ class QemuRunnerBridgeTest {
     }
 
     @Test void missingBinaryProducesInstallationDiagnosticWithoutStartingAProcess() {
-        var bridge = new QemuRunnerBridge(Map.of("PATH", ""), "Linux");
-        assertFalse(bridge.availability().available());
+        var bridge = new QemuRunnerBridge(Map.of("PATH", "", "HOME", "/nonexistent-edx-home"), "Linux");
+        org.junit.jupiter.api.Assumptions.assumeFalse(bridge.availability().available(),
+            "QEMU is installed system-wide on this runner");
         assertTrue(bridge.diagnostic().contains("qemu-system-x86_64"));
         var result = bridge.start(Path.of("not-installed.iso"));
         assertFalse(result.started());
         assertTrue(result.diagnostic().contains("Install QEMU"));
+        assertTrue(result.diagnostic().contains("EDX_QEMU"));
         bridge.close();
     }
 

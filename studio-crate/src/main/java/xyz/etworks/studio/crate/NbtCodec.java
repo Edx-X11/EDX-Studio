@@ -27,15 +27,19 @@ public final class NbtCodec {
             name = Objects.requireNonNullElse(name, ""); Objects.requireNonNull(type);
             if (type == Type.END) value = null;
             else Objects.requireNonNull(value, "NBT value");
-            if (type == Type.COMPOUND) value = List.copyOf((List<Tag>)value);
+            if (type == Type.COMPOUND) value = List.copyOf(castTags(value));
             if (type == Type.LIST) {
-                List<Tag> tags = List.copyOf((List<Tag>)value);
+                List<Tag> tags = List.copyOf(castTags(value));
                 Type element = tags.isEmpty() ? Type.END : tags.getFirst().type();
                 if (tags.stream().anyMatch(tag -> tag.type() != element)) throw new IllegalArgumentException("NBT lists must contain a single tag type");
                 value = tags;
             }
         }
-        @SuppressWarnings("unchecked") public List<Tag> children() { return (List<Tag>)value; }
+        public List<Tag> children() { return castTags(value); }
+        @SuppressWarnings("unchecked") private static List<Tag> castTags(Object value) {
+            if (!(value instanceof List<?>)) throw new IllegalArgumentException("Expected a list of NBT tags");
+            return (List<Tag>) value;
+        }
         public static Tag compound(String name, Tag... children) { return new Tag(name, Type.COMPOUND, List.of(children)); }
     }
     public enum Compression { NONE, GZIP }

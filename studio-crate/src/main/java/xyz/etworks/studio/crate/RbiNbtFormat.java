@@ -6,6 +6,24 @@ import java.util.*;
 public final class RbiNbtFormat {
     public record Document(String id, NbtCodec.Tag root) {}
 
+    /** Thrown for malformed rbinbt text; carries the 1-based line and column of the problem. */
+    public static final class SyntaxException extends IllegalArgumentException {
+        private final int line;
+        private final int column;
+        private final int offset;
+
+        SyntaxException(String problem, int line, int column, int offset) {
+            super(problem + " at line " + line + ", column " + column + " (offset " + offset + ")");
+            this.line = line;
+            this.column = column;
+            this.offset = offset;
+        }
+
+        public int line() { return line; }
+        public int column() { return column; }
+        public int offset() { return offset; }
+    }
+
     public String write(String id, NbtCodec.Tag root) {
         if (root.type() != NbtCodec.Type.COMPOUND) {
             throw new IllegalArgumentException("rbinbt document root must be a compound");
@@ -16,7 +34,9 @@ public final class RbiNbtFormat {
     }
 
     public Document parse(String source) {
-        Parser parser = new Parser(source);
+        if (source == null) throw new SyntaxException("No rbinbt text", 1, 1, 0);
+        // Accept files saved by Windows editors (UTF-8 BOM) without a confusing "Expected rbinbt".
+        Parser parser = new Parser(source.startsWith("\uFEFF") ? source.substring(1) : source);
         parser.word("rbinbt");
         String id = parser.string();
         parser.symbol('{');
@@ -124,7 +144,11 @@ public final class RbiNbtFormat {
         boolean take(char c) { ws(); if (p < s.length() && s.charAt(p) == c) { p++; return true; } return false; }
         char peek() { ws(); return p < s.length() ? s.charAt(p) : '\0'; }
         void symbol(char c) { if (!take(c)) fail("Expected '" + c + "'"); }
-        void word(String w) { ws(); if (!s.startsWith(w, p)) fail("Expected " + w); p += w.length(); }
+        void word(String w) {
+            ws();
+            if (!s.startsWith(w, p)) fail("Expected '" + w + "' at the start of the document");
+            p += w.length();
+        }
 
         String string() {
             ws();
@@ -153,12 +177,14 @@ public final class RbiNbtFormat {
         NbtCodec.Tag tag() {
             String name = string();
             symbol(':');
+            int typeAt = p;
             String type = identifier();
             symbol('=');
-            NbtCodec.Type t = type(type);
+            NbtCodec.Type t = guard(typeAt, () -> type(type));
+            int valueAt = p;
             Object value = parseTypedValue(t);
             symbol(';');
-            return new NbtCodec.Tag(name, t, value);
+            return guard(valueAt, () -> new NbtCodec.Tag(name, t, value));
         }
 
         private Object parseTypedValue(NbtCodec.Type t) {
@@ -172,21 +198,21 @@ public final class RbiNbtFormat {
                 case BYTE_ARRAY, INT_ARRAY, LONG_ARRAY -> {
                     String prefix = identifier();
                     String expected = t == NbtCodec.Type.BYTE_ARRAY ? "B" : t == NbtCodec.Type.INT_ARRAY ? "I" : "L";
-                    if (!prefix.equals(expected)) throw new IllegalArgumentException("Array tag type must use " + expected + ";");
+                    if (!prefix.equals(expected)) fail("Array tag type must use " + expected + ";");
                     symbol(';');
                     symbol('[');
                     List<String> nums = items();
                     if (t == NbtCodec.Type.BYTE_ARRAY) {
                         byte[] a = new byte[nums.size()];
-                        for (int i = 0; i < a.length; i++) a[i] = number(nums.get(i), 'b').byteValue();
+                        for (int i = 0; i < a.length; i++) { String n = nums.get(i); a[i] = guard(p, () -> number(n, 'b')).byteValue(); }
                         yield a;
                     } else if (t == NbtCodec.Type.INT_ARRAY) {
                         int[] a = new int[nums.size()];
-                        for (int i = 0; i < a.length; i++) a[i] = number(nums.get(i), 'i').intValue();
+                        for (int i = 0; i < a.length; i++) { String n = nums.get(i); a[i] = guard(p, () -> number(n, 'i')).intValue(); }
                         yield a;
                     } else {
                         long[] a = new long[nums.size()];
-                        for (int i = 0; i < a.length; i++) a[i] = number(nums.get(i), 'L').longValue();
+                        for (int i = 0; i < a.length; i++) { String n = nums.get(i); a[i] = guard(p, () -> number(n, 'L')).longValue(); }
                         yield a;
                     }
                 }
@@ -203,7 +229,11 @@ public final class RbiNbtFormat {
                 }
                 case STRING -> string();
                 case END -> null;
-                default -> number(token(), suffix(t));
+                default -> {
+                    int at = p;
+                    String raw = token();
+                    yield guard(at, () -> number(raw, suffix(t)));
+                }
             };
         }
 
@@ -232,9 +262,12 @@ public final class RbiNbtFormat {
                 }
                 p = saved;
             }
+            int at = p;
             String raw = token();
-            NbtCodec.Type et = suffixType(raw);
-            return new NbtCodec.Tag("", et, number(raw, suffix(et)));
+            return guard(at, () -> {
+                NbtCodec.Type et = suffixType(raw);
+                return new NbtCodec.Tag("", et, number(raw, suffix(et)));
+            });
         }
 
         List<String> items() {
@@ -262,7 +295,26 @@ public final class RbiNbtFormat {
         }
 
         void end() { ws(); if (p != s.length()) fail("Unexpected trailing input"); }
-        void fail(String m) { throw new IllegalArgumentException(m + " at offset " + p); }
+        /** Re-throws value errors from the static helpers with the line/column of {@code at}. */
+        <T> T guard(int at, java.util.function.Supplier<T> work) {
+            try {
+                return work.get();
+            } catch (SyntaxException positioned) {
+                throw positioned;
+            } catch (IllegalArgumentException | NullPointerException | ClassCastException invalid) {
+                p = at;
+                fail(invalid.getMessage() == null ? "Invalid value" : invalid.getMessage());
+                return null;
+            }
+        }
+
+        void fail(String m) {
+            int line = 1, column = 1;
+            for (int i = 0; i < Math.min(p, s.length()); i++) {
+                if (s.charAt(i) == '\n') { line++; column = 1; } else column++;
+            }
+            throw new SyntaxException(m, line, column, p);
+        }
     }
 
     private static NbtCodec.Type type(String n) {

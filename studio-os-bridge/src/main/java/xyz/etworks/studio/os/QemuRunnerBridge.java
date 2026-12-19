@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import xyz.etworks.studio.core.ExecutableLocator;
+import xyz.etworks.studio.core.OsPlatform;
 
 /** Optional QEMU process adapter. Probe and launch failures are returned as diagnostics. */
 public final class QemuRunnerBridge implements AutoCloseable {
@@ -151,23 +153,25 @@ public final class QemuRunnerBridge implements AutoCloseable {
         if (writer != null) try { writer.close(); } catch (IOException ignored) { }
     }
 
+    /**
+     * Finds QEMU on PATH, in the folders installers use (Program Files\\qemu, Homebrew,
+     * /usr/local/bin on FreeBSD), or at the {@code EDX_QEMU} override.
+     */
     public static Availability locate(Map<String, String> environment, String osName) {
-        boolean windows = osName != null && osName.toLowerCase(Locale.ROOT).contains("win");
-        String executable = windows ? "qemu-system-x86_64.exe" : "qemu-system-x86_64";
-        String pathValue = environment.getOrDefault("PATH", "");
-        for (String directory : pathValue.split(java.util.regex.Pattern.quote(java.io.File.pathSeparator))) {
-            if (directory.isBlank()) continue;
-            try {
-                Path candidate = Path.of(directory).resolve(executable).normalize();
-                if (Files.isRegularFile(candidate) && (windows || Files.isExecutable(candidate)))
-                    return new Availability(candidate.toAbsolutePath(), "");
-            } catch (RuntimeException ignored) { }
-        }
-        String platform = windows ? "Windows" : osName != null && osName.toLowerCase(Locale.ROOT).contains("mac")
-            ? "macOS" : osName != null && osName.toLowerCase(Locale.ROOT).contains("bsd")
-            ? "BSD" : "Linux";
-        return new Availability(null, "qemu-system-x86_64 was not found on PATH. Install QEMU for "
-            + platform + " from https://www.qemu.org/download/, then restart EDX-Studio.");
+        Map<String, String> env = environment == null ? Map.of() : environment;
+        OsPlatform platform = OsPlatform.detect(osName, System.getProperty("os.arch", ""), env);
+        String executable = platform.isWindows() ? "qemu-system-x86_64.exe" : "qemu-system-x86_64";
+        String home = env.getOrDefault("HOME", env.getOrDefault("USERPROFILE", System.getProperty("user.home", ".")));
+        var found = new ExecutableLocator(platform, env, home).find(executable, "EDX_QEMU");
+        if (found.isPresent()) return new Availability(found.get().toAbsolutePath(), "");
+        String hint = switch (platform.family()) {
+            case WINDOWS -> "Install QEMU for Windows from https://www.qemu.org/download/ (it installs to C:\\Program Files\\qemu)";
+            case MACOS -> "Install QEMU for macOS with 'brew install qemu'";
+            case FREEBSD, OTHER_BSD -> "Install QEMU for BSD with 'pkg install qemu'";
+            default -> "Install QEMU for Linux with your package manager (for example 'sudo apt install qemu-system-x86')";
+        };
+        return new Availability(null, "qemu-system-x86_64 was not found. " + hint
+            + ", or set EDX_QEMU to its full path, then restart EDX-Studio.");
     }
 
     private void pumpSerial(Process source) {
