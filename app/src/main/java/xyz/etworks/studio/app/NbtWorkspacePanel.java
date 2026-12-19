@@ -102,7 +102,8 @@ final class NbtWorkspacePanel extends JPanel {
                     + " · " + root.children().size() + " root tags · " + file.getFileName());
             }
         } catch (Exception e) {
-            summary.setText("Could not open file: " + e.getMessage());
+            String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            summary.setText("Could not open " + file.getFileName() + ": " + reason);
         }
     }
 

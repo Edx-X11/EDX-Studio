@@ -26,7 +26,12 @@ final class VulkanStatusPanel extends JPanel {
         cards.setBorder(BorderFactory.createEmptyBorder(8, 12, 12, 12));
 
         new SwingWorker<VulkanDeviceProbe.Result, Void>() {
-            protected VulkanDeviceProbe.Result doInBackground() { return new VulkanDeviceProbe().probe(); }
+            protected VulkanDeviceProbe.Result doInBackground() {
+                if (xyz.etworks.studio.viewport.ViewportWidget.cpuPreviewRequested()) {
+                    return VulkanDeviceProbe.Result.unavailable("skipped because CPU preview mode is on");
+                }
+                return new VulkanDeviceProbe().probe();
+            }
             protected void done() {
                 try {
                     VulkanDeviceProbe.Result result = get();

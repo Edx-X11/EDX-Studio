@@ -27,6 +27,7 @@ final class StudioLookAndFeel {
         if (!lnfInitialized) {
             lnfInitialized = true;
             try {
+                UIManager.put("swing.boldMetal", Boolean.FALSE);
                 UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
             } catch (Exception ignored) { }
         }
@@ -230,6 +231,15 @@ final class StudioLookAndFeel {
         }
     }
 
+    /** Client property: labels with an accent colour keep it when a hierarchy is re-styled. */
+    static final String KEEP_COLOR = "edx.keepColor";
+
+    static <T extends JComponent> T keepColor(T component, Color color) {
+        component.setForeground(color);
+        component.putClientProperty(KEEP_COLOR, Boolean.TRUE);
+        return component;
+    }
+
     static void styleHierarchy(Component root, StudioTheme theme) {
         if (root instanceof JTree tree) {
             style(tree, theme);
@@ -275,7 +285,7 @@ final class StudioLookAndFeel {
             Border b = panel.getBorder();
             if (b instanceof TitledBorder tb) tb.setTitleColor(color(theme.orchid()));
         } else if (root instanceof JLabel || root instanceof JCheckBox || root instanceof JRadioButton) {
-            root.setForeground(color(theme.text()));
+            if (!Boolean.TRUE.equals(((JComponent) root).getClientProperty(KEEP_COLOR))) root.setForeground(color(theme.text()));
             if (root instanceof JCheckBox cb) cb.setBackground(color(theme.background()));
             if (root instanceof JRadioButton rb) rb.setBackground(color(theme.background()));
         }
