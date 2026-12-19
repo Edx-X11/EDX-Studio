@@ -55,6 +55,13 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y fakeroot dpkg
       - name: Package .deb and portable .tar.gz
         run: sh packaging/linux/build-linux.sh "${{ needs.version.outputs.version }}"
+      - name: Smoke-test the packaged app (bundled runtime, real window under Xvfb)
+        run: |
+          APP=build/jpackage-linux/image/edx-studio/bin/edx-studio
+          "$APP" --version
+          "$APP" --doctor
+          export EDX_STUDIO_HOME="$RUNNER_TEMP/edx-home"
+          xvfb-run -a sh -c "\"$APP\" --profile=all & PID=\$!; sleep 25; kill -0 \$PID && kill \$PID"
       - name: Universal jar
         run: |
           ./gradlew :app:allJar --no-daemon -PreleaseVersion="${{ needs.version.outputs.version }}"
@@ -78,6 +85,14 @@ jobs:
       - name: Package .exe, .msi and portable .zip
         shell: pwsh
         run: ./packaging/windows/package-windows.ps1 -Version "${{ needs.version.outputs.version }}"
+      - name: Smoke-test the portable app (bundled runtime)
+        shell: pwsh
+        run: |
+          $exe = "build\jpackage-windows\image\EDX-Studio\EDX-Studio.exe"
+          foreach ($arg in @("--version", "--doctor")) {
+            $p = Start-Process -FilePath $exe -ArgumentList $arg -Wait -PassThru -NoNewWindow
+            if ($p.ExitCode -ne 0) { throw "EDX-Studio.exe $arg exited with $($p.ExitCode)" }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-artifacts
@@ -103,6 +118,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Package .dmg (${{ matrix.flavour }})
         run: sh packaging/macos/package-macos.sh "${{ needs.version.outputs.version }}"
+      - name: Smoke-test the app inside the dmg
+        run: |
+          DMG=$(ls dist/*.dmg)
+          MOUNT=$(hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
+          "$MOUNT/EDX-Studio.app/Contents/MacOS/EDX-Studio" --version
+          "$MOUNT/EDX-Studio.app/Contents/MacOS/EDX-Studio" --doctor
+          hdiutil detach "$MOUNT"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.flavour }}-artifacts
