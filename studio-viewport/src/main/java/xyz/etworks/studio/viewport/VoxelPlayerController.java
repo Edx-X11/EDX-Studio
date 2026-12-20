@@ -303,6 +303,21 @@ public final class VoxelPlayerController {
 
     public int getSelectedSlot() { return selectedSlot; }
 
+    /** The blocks in the hotbar, in order. */
+    public int[] hotbarBlocks() { return hotbar.clone(); }
+
+    /** The names shown for the hotbar's blocks, in order. */
+    public java.util.List<String> hotbarNames() { return java.util.List.of(hotbarNames); }
+
+    /** Moves the player, for (re)spawning. */
+    public void teleport(double newX, double newY, double newZ) {
+        x = newX;
+        y = newY;
+        z = newZ;
+        vx = vy = vz = 0.0;
+        onGround = false;
+    }
+
     public double getX() { return x; }
     public double getY() { return y; }
     public double getZ() { return z; }

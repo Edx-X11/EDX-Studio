@@ -12,6 +12,7 @@ import xyz.etworks.studio.viewport.VoxelMobAiEngine.MobArchetype;
 import xyz.etworks.studio.viewport.VoxelMobAiEngine.MobEntity;
 import xyz.etworks.studio.viewport.VoxelMobAiEngine.VillagerProfession;
 import xyz.etworks.studio.viewport.VoxelPlayerController;
+import xyz.etworks.studio.viewport.VoxelWorldView;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,8 +30,11 @@ import java.util.function.BiFunction;
  * Headless-safe Marshintine play session. Chunk generation, physics, lighting, mob goals, and
  * region saving are pure CPU work; no OpenGL context or audio device is required to construct it.
  */
-final class MarshintineVoxelSession {
+final class MarshintineVoxelSession implements VoxelWorldView.World {
+    /** Chunks made before play starts, around the spawn. */
     private static final int GENERATION_RADIUS = 1;
+    /** Chunks kept loaded around the player while playing; more are made as they walk. */
+    private static final int VIEW_RADIUS = 3;
 
     private final VoxelChunkEngine generator = new VoxelChunkEngine();
     private final VoxelWorldSaveManager saveManager = new VoxelWorldSaveManager();
@@ -40,6 +44,8 @@ final class MarshintineVoxelSession {
     private final Map<Long, VoxelChunk> chunks = new LinkedHashMap<>();
     private final Map<Long, VoxelLightPropagator.ChunkLightMap> lightMaps = new HashMap<>();
     private final Set<Long> unsavedChunks = new HashSet<>();
+    private final Map<Long, VoxelChunkEngine.ChunkMesh> meshes = new HashMap<>();
+    private final VoxelChunkEngine.WorldBlocks worldBlocks = this::blockAt;
     private final BiFunction<Integer, Integer, VoxelChunk> chunkLookup = (cx, cz) -> chunks.get(chunkKey(cx, cz));
     private final VoxelPlayerController player;
     private final Path saveFile;
@@ -69,9 +75,7 @@ final class MarshintineVoxelSession {
             }
         }
         ensureSpawnArea();
-        if (!Files.isRegularFile(this.saveFile)) {
-            this.spawnY = findSurfaceY(0, 0, 8, 8);
-        }
+        if (!Files.isRegularFile(this.saveFile)) chooseSpawnOnLand();
 
         this.player = new VoxelPlayerController(spawnX + 0.5, spawnY, spawnZ + 0.5);
         this.player.setFeedbackListener(feedback -> {
@@ -101,14 +105,47 @@ final class MarshintineVoxelSession {
         }
     }
 
-    private int findSurfaceY(int chunkX, int chunkZ, int localX, int localZ) {
-        VoxelChunk chunk = chunks.get(chunkKey(chunkX, chunkZ));
-        if (chunk == null) return 70;
+    /** The block at a world position; air where no chunk is loaded. */
+    int blockAt(int worldX, int y, int worldZ) {
+        if (y < 0 || y >= VoxelChunkEngine.CHUNK_HEIGHT) return VoxelChunkEngine.BLOCK_AIR;
+        VoxelChunk chunk = chunks.get(chunkKey(Math.floorDiv(worldX, VoxelChunkEngine.CHUNK_WIDTH),
+                Math.floorDiv(worldZ, VoxelChunkEngine.CHUNK_DEPTH)));
+        return chunk == null ? VoxelChunkEngine.BLOCK_AIR
+                : chunk.getBlock(Math.floorMod(worldX, VoxelChunkEngine.CHUNK_WIDTH), y,
+                        Math.floorMod(worldZ, VoxelChunkEngine.CHUNK_DEPTH));
+    }
+
+    /** The highest block in a column, or -1 when the column is empty. */
+    private int topBlockY(int worldX, int worldZ) {
         for (int y = VoxelChunkEngine.CHUNK_HEIGHT - 2; y >= 1; y--) {
-            int block = chunk.getBlock(localX, y, localZ);
-            if (block != VoxelChunkEngine.BLOCK_AIR && block != VoxelChunkEngine.BLOCK_WATER) return y + 1;
+            if (blockAt(worldX, y, worldZ) != VoxelChunkEngine.BLOCK_AIR) return y;
         }
-        return 70;
+        return -1;
+    }
+
+    /**
+     * A new world starts the player standing on dry land with open sky above, as near the middle
+     * as there is any: never at the bottom of a loch.
+     */
+    private void chooseSpawnOnLand() {
+        int reach = GENERATION_RADIUS * VoxelChunkEngine.CHUNK_WIDTH + VoxelChunkEngine.CHUNK_WIDTH - 1;
+        int bestDistance = Integer.MAX_VALUE;
+        for (int x = -reach + 15; x <= reach; x++) {
+            for (int z = -reach + 15; z <= reach; z++) {
+                int distance = Math.abs(x - 8) + Math.abs(z - 8);
+                if (distance >= bestDistance) continue;
+                int top = topBlockY(x, z);
+                if (top < 1 || blockAt(x, top, z) == VoxelChunkEngine.BLOCK_WATER) continue;
+                bestDistance = distance;
+                spawnX = x;
+                spawnY = top + 1;
+                spawnZ = z;
+            }
+        }
+        if (bestDistance == Integer.MAX_VALUE) {
+            // all water: stand on the surface of it
+            spawnY = Math.max(1, topBlockY(8, 8)) + 1;
+        }
     }
 
     private void spawnStarterMobs() {
@@ -136,7 +173,12 @@ final class MarshintineVoxelSession {
 
     void tick(double dt, boolean forward, boolean backward, boolean left, boolean right,
               boolean jump, boolean sprint) {
+        loadOneChunkNearPlayer();
         player.tick(dt, forward, backward, left, right, jump, sprint, chunkLookup);
+        if (player.getY() < -24) {
+            // fell out of the world: back to the start
+            player.teleport(spawnX + 0.5, spawnY, spawnZ + 0.5);
+        }
         mobAi.tickAll(dt, 12.0, player.getX(), player.getY(), player.getZ(),
                 player.getSelectedBlock() == VoxelChunkEngine.BLOCK_ROSE_GRASS, chunkLookup);
         refreshLighting();
@@ -145,8 +187,95 @@ final class MarshintineVoxelSession {
     void look(float deltaYaw, float deltaPitch) { player.look(deltaYaw, deltaPitch); }
     void selectSlot(int slot) { player.selectSlot(slot); sound.play(VoxelSoundEngine.Sfx.UI_CLICK); }
     void selectNextSlot(int delta) { player.selectNextSlot(delta); sound.play(VoxelSoundEngine.Sfx.UI_CLICK); }
-    boolean breakBlock() { return player.breakTargetedBlock(VoxelPlayerController.REACH, chunkLookup); }
-    boolean placeBlock() { return player.placeSelectedBlock(VoxelPlayerController.REACH, chunkLookup); }
+    boolean breakBlock() { return edited(player.breakTargetedBlock(VoxelPlayerController.REACH, chunkLookup)); }
+    boolean placeBlock() { return edited(player.placeSelectedBlock(VoxelPlayerController.REACH, chunkLookup)); }
+
+    /** A block changed: the chunks are drawn again from their blocks (cheap: a few milliseconds each). */
+    private boolean edited(boolean changed) {
+        if (changed) meshes.clear();
+        return changed;
+    }
+
+    /**
+     * Makes the nearest missing chunk within sight of the player, one per call, so walking never
+     * reaches the edge of the world and no frame waits for more than one chunk.
+     */
+    private void loadOneChunkNearPlayer() {
+        int pcx = Math.floorDiv((int) Math.floor(player.getX()), VoxelChunkEngine.CHUNK_WIDTH);
+        int pcz = Math.floorDiv((int) Math.floor(player.getZ()), VoxelChunkEngine.CHUNK_DEPTH);
+        long best = 0;
+        int bestDistance = Integer.MAX_VALUE, bestX = 0, bestZ = 0;
+        for (int cz = pcz - VIEW_RADIUS; cz <= pcz + VIEW_RADIUS; cz++) {
+            for (int cx = pcx - VIEW_RADIUS; cx <= pcx + VIEW_RADIUS; cx++) {
+                int distance = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz));
+                long key = chunkKey(cx, cz);
+                if (distance < bestDistance && !chunks.containsKey(key)) {
+                    bestDistance = distance;
+                    best = key;
+                    bestX = cx;
+                    bestZ = cz;
+                }
+            }
+        }
+        if (bestDistance == Integer.MAX_VALUE) return;
+        chunks.put(best, new VoxelChunk(generator.generateChunk(seed, bestX, bestZ)));
+        // the neighbours' faces along the new chunk's edges are hidden now
+        for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) meshes.remove(chunkKey(bestX + d[0], bestZ + d[1]));
+    }
+
+    // --- what the play view draws ---------------------------------------------------------------
+
+    @Override public java.util.Collection<VoxelChunkEngine.ChunkMesh> meshes() {
+        int pcx = Math.floorDiv((int) Math.floor(player.getX()), VoxelChunkEngine.CHUNK_WIDTH);
+        int pcz = Math.floorDiv((int) Math.floor(player.getZ()), VoxelChunkEngine.CHUNK_DEPTH);
+        List<VoxelChunkEngine.ChunkMesh> visible = new ArrayList<>();
+        for (var entry : chunks.entrySet()) {
+            VoxelChunk chunk = entry.getValue();
+            if (Math.abs(chunk.chunkX() - pcx) > VIEW_RADIUS + 1 || Math.abs(chunk.chunkZ() - pcz) > VIEW_RADIUS + 1) continue;
+            visible.add(meshes.computeIfAbsent(entry.getKey(), key -> generator.greedyMesh(chunk.data(), season, worldBlocks)));
+        }
+        return visible;
+    }
+
+    @Override public xyz.etworks.studio.viewport.VoxelSoftwareRenderer.Camera camera() {
+        return new xyz.etworks.studio.viewport.VoxelSoftwareRenderer.Camera(
+                player.getX(), player.getY() + VoxelPlayerController.EYE_HEIGHT, player.getZ(),
+                player.getYawDeg(), player.getPitchDeg(), 75f);
+    }
+
+    @Override public java.util.Optional<VoxelPlayerController.RaycastHit> target() {
+        return player.raycastBlock(VoxelPlayerController.REACH, chunkLookup);
+    }
+
+    @Override public List<xyz.etworks.studio.viewport.VoxelSoftwareRenderer.Box> mobs() {
+        List<xyz.etworks.studio.viewport.VoxelSoftwareRenderer.Box> boxes = new ArrayList<>();
+        for (MobEntity mob : mobAi.getMobs()) {
+            boolean villager = mob.archetype == MobArchetype.VILLAGER;
+            double half = villager ? 0.3 : 0.45, height = villager ? 1.8 : 0.9;
+            boxes.add(new xyz.etworks.studio.viewport.VoxelSoftwareRenderer.Box(
+                    mob.x - half, mob.y, mob.z - half, mob.x + half, mob.y + height, mob.z + half,
+                    villager ? 0xC084FC : mob.archetype == MobArchetype.WOOL_BAA ? 0xF5F0E6 : 0xF2994A));
+        }
+        return boxes;
+    }
+
+    @Override public List<String> hotbarNames() { return player.hotbarNames(); }
+
+    @Override public int[] hotbarColors() {
+        int[] blocks = player.hotbarBlocks();
+        int[] colors = new int[blocks.length];
+        for (int i = 0; i < blocks.length; i++) {
+            // the last slot is grass in its autumn colour
+            colors[i] = VoxelChunkEngine.blockColorRgb(blocks[i], i == blocks.length - 1 ? Season.AUTUMN : season);
+        }
+        return colors;
+    }
+
+    @Override public int selectedSlot() { return player.getSelectedSlot(); }
+
+    @Override public String statusLine() {
+        return String.format("%s  ·  X %.0f  Y %.0f  Z %.0f", levelName, player.getX(), player.getY(), player.getZ());
+    }
 
     /** Writes modified chunks into the region crate, preserving chunks already stored there. */
     int save() throws IOException {

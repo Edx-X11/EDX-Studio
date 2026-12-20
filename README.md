@@ -44,7 +44,9 @@ Get them from the [latest release](https://github.com/Edx-X11/EDX-Studio/release
 1. Install and open EDX-Studio. The **Welcome Hub** appears on first launch.
 2. Pick a starting point:
    - **Code & Scripting**: RBIScript editor with tabs, live diagnostics and the offline AI assistant.
-   - **3D Voxel World**: the World & Hammer viewport. Press **F5** to play, **WASD** to move.
+   - **3D Voxel World**: opens on the world. Press **F5** (or **▶ Play**) and you are standing in it:
+     click to look around with the mouse, **WASD** to walk, left click breaks a block, right click
+     places one. The controls are shown on screen.
    - **First Game Template**: copies a playable starter project into a folder of your own.
    - **Open Project / .rbicrate**: open a folder or unpack a crate someone sent you.
 3. Press **Ctrl+Shift+P** (**⌘⇧P** on macOS) and type what you want to do. Every action is in the
@@ -98,7 +100,10 @@ On macOS use **⌘** where this table says **Ctrl**.
 | `F6` | Hot-reload `.rbis` data and scenes from disk |
 | `Q` | Viewport quick-action menu (World workspace) |
 | `E` | Interact with the mobsi anvil while playing |
-| Right-drag · Middle-drag · Wheel · WASD | Orbit · pan · zoom · fly |
+| Right-drag · Middle-drag · Wheel · WASD | Editing: orbit · pan · zoom · fly |
+| Mouse · `WASD` · `Space` · `Shift` | Playing: look · walk · jump · run |
+| Left click · Right click · `1`-`9` or wheel | Playing: break a block · place a block · choose the block |
+| `Esc` · `H` | Playing: free the mouse · hide the on-screen help |
 
 ## Command line
 

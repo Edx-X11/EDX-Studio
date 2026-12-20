@@ -185,8 +185,23 @@ public final class VoxelChunkEngine {
         return new ChunkData(chunkX, chunkZ, blocks);
     }
 
+    /** The block at a world position outside the chunk being meshed (its neighbours). */
+    @FunctionalInterface
+    public interface WorldBlocks {
+        int blockAt(int worldX, int y, int worldZ);
+    }
+
     /** Performs 6-axis greedy meshing over exposed faces with Marshintine 4-season tinting. */
     public ChunkMesh greedyMesh(ChunkData chunk, Season season) {
+        return greedyMesh(chunk, season, null);
+    }
+
+    /**
+     * Greedy meshing that looks into the neighbouring chunks, so faces between two loaded chunks
+     * that touch solid blocks are left out. With no {@code world}, everything outside the chunk
+     * counts as air.
+     */
+    public ChunkMesh greedyMesh(ChunkData chunk, Season season, WorldBlocks world) {
         Objects.requireNonNull(chunk, "chunk");
         Objects.requireNonNull(season, "season");
         List<GreedyQuad> quads = new ArrayList<>();
@@ -210,7 +225,11 @@ public final class VoxelChunkEngine {
                     for (x[v] = 0; x[v] < dims[v]; x[v]++) {
                         for (x[u] = 0; x[u] < dims[u]; x[u]++) {
                             int current = chunk.blockAt(x[0], x[1], x[2]);
-                            int neighbor = chunk.blockAt(x[0] + dir * q[0], x[1] + dir * q[1], x[2] + dir * q[2]);
+                            int nx = x[0] + dir * q[0], ny = x[1] + dir * q[1], nz = x[2] + dir * q[2];
+                            int neighbor = world != null && ny >= 0 && ny < CHUNK_HEIGHT
+                                    && (nx < 0 || nx >= CHUNK_WIDTH || nz < 0 || nz >= CHUNK_DEPTH)
+                                ? world.blockAt(chunk.chunkX() * CHUNK_WIDTH + nx, ny, chunk.chunkZ() * CHUNK_DEPTH + nz)
+                                : chunk.blockAt(nx, ny, nz);
                             boolean visible = current != BLOCK_AIR && (neighbor == BLOCK_AIR || (neighbor == BLOCK_WATER && current != BLOCK_WATER));
                             mask[n++] = visible ? current : 0;
                         }
@@ -262,6 +281,12 @@ public final class VoxelChunkEngine {
             case 1 -> dir > 0 ? FaceAxis.POS_Y : FaceAxis.NEG_Y;
             default -> dir > 0 ? FaceAxis.POS_Z : FaceAxis.NEG_Z;
         };
+    }
+
+    /** The colour a block is drawn in, as 0xRRGGBB (grass follows the season). */
+    public static int blockColorRgb(int blockId, Season season) {
+        float[] c = colorFor(blockId, season == null ? Season.SPRING : season);
+        return (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255);
     }
 
     private static float[] colorFor(int blockId, Season season) {
