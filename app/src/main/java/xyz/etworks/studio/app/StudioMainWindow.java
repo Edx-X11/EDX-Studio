@@ -23,6 +23,7 @@ import xyz.etworks.studio.viewport.EnvironmentSettings;
 import xyz.etworks.studio.viewport.LightmapBakeController;
 import xyz.etworks.studio.viewport.VoxelChunkEngine;
 import xyz.etworks.studio.viewport.ViewportWidget;
+import xyz.etworks.studio.viewport.VoxelWorldView;
 
 import javax.swing.*;
 import javax.swing.event.TableModelEvent;
@@ -99,6 +100,10 @@ final class StudioMainWindow implements WelcomeHubDialog.Host {
     private ProjectFileWatcher projectWatcher;
     private MarshintineVoxelSession voxelSession;
     private final VoxelInputState voxelInput = new VoxelInputState();
+    private VoxelWorldView voxelView;
+    private JButton playButton;
+    private long lastVoxelTick;
+    private int voxelHudTicks;
     private boolean voxelPlaying;
     private Timer simulationTimer;
     private long lastFpsTime = System.nanoTime();
@@ -426,7 +431,8 @@ final class StudioMainWindow implements WelcomeHubDialog.Host {
         toolbar.add(toolButton("Welcome Hub", "Templates, recent projects and the Environment Doctor", null, this::openWelcomeHub));
         toolbar.add(toolButton("Commands", "Search every action by name", Shortcuts.menuShift(KeyEvent.VK_P), this::openCommandPalette));
         toolbar.addSeparator();
-        toolbar.add(toolButton("▶ Play", "Start or stop Play-In-Editor", Shortcuts.plain(KeyEvent.VK_F5), this::togglePlay));
+        playButton = toolButton("▶ Play", "Play your world: walk around in it, break and place blocks", Shortcuts.plain(KeyEvent.VK_F5), this::togglePlay);
+        toolbar.add(playButton);
         toolbar.add(toolButton("Test 2 Players", "Split-screen playtest for two local players", Shortcuts.shift(KeyEvent.VK_F5), this::startLocalPlaytest));
         toolbar.add(toolButton("Reload", "Hot-reload .rbis data and scene files from disk", Shortcuts.plain(KeyEvent.VK_F6), this::reloadProject));
         toolbar.addSeparator();
@@ -739,6 +745,7 @@ final class StudioMainWindow implements WelcomeHubDialog.Host {
     }
 
     private void rebuildWorkspaceTabs() {
+        if (voxelPlaying) stopVoxelPlay();
         if (activeEditorSession != null) activeEditorSession.capture();
         if (simulationTimer != null) { simulationTimer.stop(); simulationTimer = null; }
         if (kernelWorkbench != null) { kernelWorkbench.close(); kernelWorkbench = null; }
@@ -777,6 +784,9 @@ final class StudioMainWindow implements WelcomeHubDialog.Host {
                 Shortcuts.menu(KeyEvent.VK_1 + workspace.ordinal())));
         }
         int selectedIndex = indexOfWorkspace(workspaceState.snapshot().workspace());
+        // A 3D game opens on its world, not on an empty script.
+        int world = indexOfWorkspace(WorkspaceState.Workspace.HAMMER_WORLD);
+        if (profile == ProjectHub.ProjectProfile.GAME_3D && world >= 0) selectedIndex = world;
         if (selectedIndex >= 0) workspaces.setSelectedIndex(selectedIndex);
         applyTheme(theme);
     }
@@ -1003,6 +1013,8 @@ final class StudioMainWindow implements WelcomeHubDialog.Host {
     }
 
     private boolean voxelKeysActive() {
+        // The play view reads the keyboard itself while it is showing.
+        if (voxelView != null) return false;
         if (!voxelPlaying || voxelSession == null) return false;
         Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
         return !(focus instanceof javax.swing.text.JTextComponent);
@@ -1143,10 +1155,19 @@ final class StudioMainWindow implements WelcomeHubDialog.Host {
 
     private void tickSimulation() {
         if (voxelPlaying && voxelSession != null) {
-            voxelSession.tick(0.05,
-                voxelInput.forward, voxelInput.backward, voxelInput.left, voxelInput.right,
-                voxelInput.jump, voxelInput.sprint);
-            updateVoxelHud();
+            long nowNanos = System.nanoTime();
+            double dt = lastVoxelTick == 0 ? 1 / 60.0 : Math.min(0.1, (nowNanos - lastVoxelTick) / 1e9);
+            lastVoxelTick = nowNanos;
+            if (voxelView != null) {
+                voxelSession.tick(dt, voxelView.forward(), voxelView.backward(), voxelView.left(), voxelView.right(),
+                    voxelView.jump(), voxelView.sprint());
+                voxelView.repaint();
+            } else {
+                voxelSession.tick(dt,
+                    voxelInput.forward, voxelInput.backward, voxelInput.left, voxelInput.right,
+                    voxelInput.jump, voxelInput.sprint);
+            }
+            if (++voxelHudTicks % 15 == 0) updateVoxelHud();
             return;
         }
         runtime.tick();
@@ -1190,10 +1211,25 @@ final class StudioMainWindow implements WelcomeHubDialog.Host {
         }
         if (runtime != null && runtime.snapshot().playing()) runtime.stop();
         voxelPlaying = true;
-        wireVoxelInput(true);
-        simulationTimer = new Timer(50, e -> tickSimulation());
+        lastVoxelTick = 0;
+        // Show the world itself, from the player's eyes, where the editor's scene was.
+        int world = indexOfWorkspace(WorkspaceState.Workspace.HAMMER_WORLD);
+        if (world >= 0) workspaces.setSelectedIndex(world);
+        if (worldTabs != null) worldTabs.setSelectedIndex(0);
+        voxelView = new VoxelWorldView();
+        voxelView.setStopHint("F5   stop and save");
+        voxelView.attach(voxelSession, new VoxelWorldView.Actions() {
+            @Override public void look(float deltaYaw, float deltaPitch) { voxelSession.look(deltaYaw, deltaPitch); }
+            @Override public void breakBlock() { voxelSession.breakBlock(); }
+            @Override public void placeBlock() { voxelSession.placeBlock(); }
+            @Override public void selectSlot(int slot) { voxelSession.selectSlot(slot); }
+            @Override public void nextSlot(int delta) { voxelSession.selectNextSlot(delta); }
+        });
+        viewport.showPlayView(voxelView);
+        if (playButton != null) playButton.setText("■ Stop");
+        simulationTimer = new Timer(16, e -> tickSimulation());
         simulationTimer.start();
-        log("Marshintine voxel play started · WASD move · Space jump · Shift sprint · drag look · L/R click break/place.");
+        log("Playing the Marshintine world · click it to look around · WASD walk · Space jump · Shift run · left click breaks, right click places · F5 stops.");
         updateVoxelHud();
     }
 
@@ -1202,6 +1238,10 @@ final class StudioMainWindow implements WelcomeHubDialog.Host {
         voxelInput.clear();
         wireVoxelInput(false);
         if (simulationTimer != null) simulationTimer.stop();
+        if (viewport != null) viewport.hidePlayView();
+        if (playButton != null) playButton.setText("▶ Play");
+        if (voxelView != null) voxelView.attach(null, null);
+        voxelView = null;
         if (voxelSession != null) {
             try {
                 int dirty = voxelSession.save();

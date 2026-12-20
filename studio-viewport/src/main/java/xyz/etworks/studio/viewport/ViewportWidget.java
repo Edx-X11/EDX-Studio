@@ -25,6 +25,11 @@ public final class ViewportWidget extends JPanel {
     }
 
     private final JPanel renderHost = new JPanel(new BorderLayout());
+    /** Holds the editor's scene and, while playing, the world view in its place. */
+    private final JPanel stage = new JPanel(new java.awt.CardLayout());
+    private final JLabel legend = new JLabel("", SwingConstants.CENTER);
+    private static final String EDIT_LEGEND = "Right-drag: orbit · WASD: fly · Middle-drag: pan · Wheel: zoom · Click: select · Q: quick actions";
+    private VoxelWorldView playView;
     private final JLabel hud = new JLabel("Stopped", SwingConstants.CENTER);
     private final Consumer<String> log;
     private final Consumer<Integer> selection;
@@ -69,14 +74,15 @@ public final class ViewportWidget extends JPanel {
         this.log = log == null ? ignored -> {} : log;
         this.selection = selection == null ? ignored -> {} : selection;
         renderHost.setBackground(Color.decode(theme.background()));
-        JLabel legend = new JLabel("Right-drag: orbit · WASD: fly · Middle-drag: pan · Wheel: zoom · Click: select · Q: quick actions", SwingConstants.CENTER);
+        legend.setText(EDIT_LEGEND);
         legend.setForeground(Color.decode(theme.text()));
         legend.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
         hud.setOpaque(true);
         hud.setBackground(Color.decode(theme.surface()));
         hud.setForeground(Color.decode(theme.text()));
         add(legend, BorderLayout.NORTH);
-        add(renderHost, BorderLayout.CENTER);
+        stage.add(renderHost, "scene");
+        add(stage, BorderLayout.CENTER);
         add(hud, BorderLayout.SOUTH);
         addMouseListener(new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) {
@@ -215,8 +221,39 @@ public final class ViewportWidget extends JPanel {
         if (renderer != null) try { renderer.disposeCanvas(); } catch (RuntimeException | LinkageError ignored) { }
     }
 
+    /**
+     * Shows the world being played in place of the editor's scene, and gives it the keyboard.
+     * The editor's scene (and its OpenGL context, if any) stays alive underneath.
+     */
+    public void showPlayView(VoxelWorldView view) {
+        if (playView != null) stage.remove(playView);
+        playView = view;
+        stage.add(view, "play");
+        ((java.awt.CardLayout) stage.getLayout()).show(stage, "play");
+        legend.setText(view.canCaptureMouse()
+            ? "Playing · click the world to look around with the mouse · Esc frees the mouse · F5 stops"
+            : "Playing · drag to look around · click to break or place · F5 stops");
+        stage.revalidate();
+        view.requestFocusInWindow();
+    }
+
+    /** Back to the editor's scene. */
+    public void hidePlayView() {
+        if (playView == null) return;
+        playView.release();
+        ((java.awt.CardLayout) stage.getLayout()).show(stage, "scene");
+        stage.remove(playView);
+        playView = null;
+        legend.setText(EDIT_LEGEND);
+        stage.revalidate();
+        stage.repaint();
+    }
+
+    /** True while a played world is on screen instead of the editor's scene. */
+    public boolean playViewShowing() { return playView != null; }
+
     private void renderFrame() {
-        if (renderer == null || !renderer.isDisplayable()) return;
+        if (renderer == null || !renderer.isDisplayable() || playView != null) return;
         try {
             renderer.render();
         } catch (RuntimeException | LinkageError | InternalError failure) {
